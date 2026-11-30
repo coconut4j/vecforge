@@ -1,0 +1,91 @@
+import { GeneratorDefinition } from '../core/types';
+import { archBadgeGenerator } from './archBadge';
+import { artTypeGenerator } from './artType';
+import { barcodeGenerator } from './barcode';
+import { bauhausGridGenerator } from './bauhausGrid';
+import { concentricCircleGenerator } from './concentricCircle';
+import { contourGenerator } from './contour';
+import { dashLineGenerator } from './dashLine';
+import { dotMatrixGenerator } from './dotMatrix';
+import { extruded3dGenerator } from './extruded3d';
+import { fakeCodeGenerator } from './fakeCode';
+import { freeDrawGenerator } from './freeDraw';
+import { globeSphereGenerator } from './globeSphere';
+import { halftoneGenerator } from './halftone';
+import { hudLinesGenerator } from './hudLines';
+import { hudPlayerGenerator } from './hudPlayer';
+import { linePatternGenerator } from './linePattern';
+import { liveryRibbonGenerator } from './liveryRibbon';
+import { metaballFluidGenerator } from './metaballFluid';
+import { nestedPolygonsGenerator } from './nestedPolygons';
+import { normalShapeGenerator } from './normalShape';
+import { opMoireGenerator } from './opMoire';
+import { panelSeamGenerator } from './panelSeam';
+import { particleDriftGenerator } from './particleDrift';
+import { patternShatterGenerator } from './patternShatter';
+import { pixelIconGenerator } from './pixelIcon';
+import { plumpCharmGenerator } from './plumpCharm';
+import { polygonGridGenerator } from './polygonGrid';
+import { raysGenerator } from './rays';
+import { ribbonSweepGenerator } from './ribbonSweep';
+import { ringArrayGenerator } from './ringArray';
+import { scaleCircleGenerator } from './scaleCircle';
+import { shootingStarGenerator } from './shootingStar';
+import { silhouetteRigGenerator } from './silhouetteRig';
+import { slicedShapeGenerator } from './slicedShape';
+import { sprayBrushGenerator } from './sprayBrush';
+import { squareGridGenerator } from './squareGrid';
+import { tacticalLabelGenerator } from './tacticalLabel';
+import { warpedCheckerGenerator } from './warpedChecker';
+import { waveTextureGenerator } from './waveTexture';
+import { y2kRingGenerator } from './y2kRing';
+
+/**
+ * Ordered with the signature Itasha, Street Livery & High-Order Vector Studios up front (40 total)
+ */
+export const GENERATORS: GeneratorDefinition[] = [
+  sprayBrushGenerator,
+  ribbonSweepGenerator,
+  metaballFluidGenerator,
+  warpedCheckerGenerator,
+  tacticalLabelGenerator,
+  opMoireGenerator,
+  liveryRibbonGenerator,
+  hudPlayerGenerator,
+  patternShatterGenerator,
+  shootingStarGenerator,
+  plumpCharmGenerator,
+  silhouetteRigGenerator,
+  panelSeamGenerator,
+  particleDriftGenerator,
+  artTypeGenerator,
+  archBadgeGenerator,
+  extruded3dGenerator,
+  slicedShapeGenerator,
+  bauhausGridGenerator,
+  freeDrawGenerator,
+  dashLineGenerator,
+  pixelIconGenerator,
+  concentricCircleGenerator,
+  halftoneGenerator,
+  hudLinesGenerator,
+  scaleCircleGenerator,
+  barcodeGenerator,
+  waveTextureGenerator,
+  linePatternGenerator,
+  dotMatrixGenerator,
+  polygonGridGenerator,
+  contourGenerator,
+  normalShapeGenerator,
+  nestedPolygonsGenerator,
+  globeSphereGenerator,
+  squareGridGenerator,
+  raysGenerator,
+  y2kRingGenerator,
+  ringArrayGenerator,
+  fakeCodeGenerator,
+];
+
+export const GENERATOR_MAP = new Map<string, GeneratorDefinition>(
+  GENERATORS.map((g) => [g.id, g])
+);

@@ -1,0 +1,19 @@
+# Dependencies & Virtual Environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+
+# Build Outputs & Lucky Bundles
+dist/
+lucky-www/
+*.tar.gz
+素材生成器.html
+tsconfig.tsbuildinfo
+
+# Editor & OS Files
+.DS_Store
+*.log
+.idea/
+.vscode/*
+!.vscode/extensions.json

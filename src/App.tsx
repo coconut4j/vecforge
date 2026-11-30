@@ -1,0 +1,810 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Layers } from 'lucide-react';
+import { GENERATORS, GENERATOR_MAP } from './generators';
+import { GalleryView } from './components/GalleryView';
+import { CanvasTheme, ParamSidebar } from './components/ParamSidebar';
+import { InteractiveCanvas } from './components/InteractiveCanvas';
+import { ExportToolbar } from './components/ExportToolbar';
+import {
+  ARTBOARD_PRESETS,
+  ArtboardPreset,
+  ComposerLayer,
+  ComposerView,
+  createStarterTemplate,
+  makeLayerId,
+} from './components/ComposerView';
+import {
+  GeneratorDefinition,
+  GeneratorInteractiveEvent,
+  PresetItem,
+  SampledImageData,
+} from './core/types';
+import { randomizeGeneratorState } from './core/aesthetics';
+
+const CUSTOM_PRESETS_KEY = 'rahoo-custom-presets-v1';
+
+interface GeneratorSnapshot {
+  params: Record<string, any>;
+  interactiveState: Record<string, any>;
+}
+
+interface HistoryStack {
+  past: GeneratorSnapshot[];
+  future: GeneratorSnapshot[];
+}
+
+function cloneSnapshot(snap: GeneratorSnapshot): GeneratorSnapshot {
+  try {
+    return JSON.parse(JSON.stringify(snap));
+  } catch {
+    return {
+      params: { ...snap.params },
+      interactiveState: { ...snap.interactiveState },
+    };
+  }
+}
+
+function loadSavedCustomPresets(): Record<string, PresetItem[]> {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PRESETS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCustomPresetsToStorage(data: Record<string, PresetItem[]>) {
+  try {
+    window.localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage quota or strict file:// privacy errors
+  }
+}
+
+function readInitialRouteFromHash(): { mode: 'gallery' | 'composer' | 'generator'; genId: string | null } {
+  const hash = window.location.hash.replace(/^#/, '');
+  if (!hash) return { mode: 'gallery', genId: null };
+  if (hash === 'composer' || hash === 'mode=composer') {
+    return { mode: 'composer', genId: null };
+  }
+  const params = new URLSearchParams(hash);
+  const tab = params.get('tab');
+  if (tab && GENERATOR_MAP.has(tab)) return { mode: 'generator', genId: tab };
+  if (GENERATOR_MAP.has(hash)) return { mode: 'generator', genId: hash };
+  return { mode: 'gallery', genId: null };
+}
+
+export const App: React.FC = () => {
+  const initRoute = readInitialRouteFromHash();
+  const [composerOpen, setComposerOpen] = useState<boolean>(initRoute.mode === 'composer');
+  const [activeId, setActiveId] = useState<string | null>(initRoute.genId);
+  const [editingComposerLayerId, setEditingComposerLayerId] = useState<string | null>(null);
+
+  const [navCategory, setNavCategory] = useState<'all' | GeneratorDefinition['category']>('all');
+  const [singleArtboard, setSingleArtboard] = useState<ArtboardPreset>(ARTBOARD_PRESETS[0]);
+
+  // Multi-Layer Composer State (preloaded with the 6-layer Itasha Side Livery Starter Suite!)
+  const initialComposer = useMemo(() => createStarterTemplate('itashaSide'), []);
+  const [composerArtboard, setComposerArtboard] = useState<ArtboardPreset>(
+    initialComposer.artboard
+  );
+  const [composerLayers, setComposerLayers] = useState<ComposerLayer[]>(initialComposer.layers);
+
+  const [paramsByGen, setParamsByGen] = useState<Record<string, Record<string, any>>>({});
+  const [interactiveByGen, setInteractiveByGen] = useState<Record<string, Record<string, any>>>({});
+  const [imagesByGen, setImagesByGen] = useState<
+    Record<string, Record<string, SampledImageData | undefined>>
+  >({});
+  const [historyByGen, setHistoryByGen] = useState<Record<string, HistoryStack>>({});
+  const [customPresetsByGen, setCustomPresetsByGen] = useState<Record<string, PresetItem[]>>(() =>
+    loadSavedCustomPresets()
+  );
+
+  const [lockColors, setLockColors] = useState(false);
+  const [lockStructure, setLockStructure] = useState(false);
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [canvasTheme, setCanvasTheme] = useState<CanvasTheme>('checker-dark');
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [toast, setToast] = useState<string | null>(null);
+
+  const lastParamPushTimeRef = useRef<number>(0);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 2500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    try {
+      if (composerOpen) {
+        window.history.replaceState(null, '', '#composer');
+      } else if (activeId) {
+        window.history.replaceState(null, '', `#tab=${activeId}`);
+      } else if (window.location.hash) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    } catch {
+      // Ignore SecurityError in strict file:// environments
+    }
+  }, [activeId, composerOpen]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const r = readInitialRouteFromHash();
+      setComposerOpen(r.mode === 'composer');
+      setActiveId(r.genId);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const activeGenerator = activeId ? GENERATOR_MAP.get(activeId) ?? null : null;
+
+  const currentParams = useMemo(() => {
+    if (!activeGenerator) return {};
+    return {
+      ...activeGenerator.defaultParams,
+      ...(paramsByGen[activeGenerator.id] || {}),
+    };
+  }, [activeGenerator, paramsByGen]);
+
+  const currentInteractiveState = useMemo(() => {
+    if (!activeGenerator) return {};
+    if (interactiveByGen[activeGenerator.id]) {
+      return interactiveByGen[activeGenerator.id];
+    }
+    return activeGenerator.createInitialInteractiveState
+      ? activeGenerator.createInitialInteractiveState()
+      : {};
+  }, [activeGenerator, interactiveByGen]);
+
+  const currentImages = useMemo(() => {
+    if (!activeGenerator) return {};
+    return imagesByGen[activeGenerator.id] || {};
+  }, [activeGenerator, imagesByGen]);
+
+  const currentScene = useMemo(() => {
+    if (!activeGenerator) return null;
+    const scene = activeGenerator.buildScene(currentParams, {
+      images: currentImages,
+      interactiveState: currentInteractiveState,
+      canvasWidth: singleArtboard.width,
+      canvasHeight: singleArtboard.height,
+    });
+    // Center legacy 1000x1000 scenes cleanly when the user selects 2:1 / 3:1 / 16:9 / 3:4 artboards!
+    scene.reframe(singleArtboard.width, singleArtboard.height);
+
+    if (currentParams._fadeMode && currentParams._fadeMode !== 'none') {
+      scene.applyFade({
+        mode: currentParams._fadeMode,
+        renderStyle: currentParams._fadeRender || 'mask',
+        angle: currentParams._fadeAngle ?? 90,
+        start: currentParams._fadeStart ?? 25,
+        minOpacity: currentParams._fadeMinOpacity ?? 0,
+      });
+    }
+    return scene;
+  }, [
+    activeGenerator,
+    currentParams,
+    currentImages,
+    currentInteractiveState,
+    singleArtboard.width,
+    singleArtboard.height,
+  ]);
+
+  const pushHistoryCheckpoint = useCallback(
+    (genId: string, paramsSnap: Record<string, any>, interactiveSnap: Record<string, any>) => {
+      const snap = cloneSnapshot({ params: paramsSnap, interactiveState: interactiveSnap });
+      setHistoryByGen((prev) => {
+        const cur = prev[genId] || { past: [], future: [] };
+        return {
+          ...prev,
+          [genId]: {
+            past: [...cur.past.slice(-34), snap],
+            future: [],
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const handleUndo = useCallback(() => {
+    if (!activeGenerator || composerOpen) return;
+    const genId = activeGenerator.id;
+    const stack = historyByGen[genId];
+    if (!stack || stack.past.length === 0) return;
+
+    const previous = stack.past[stack.past.length - 1];
+    const currentSnap = cloneSnapshot({
+      params: currentParams,
+      interactiveState: currentInteractiveState,
+    });
+
+    setParamsByGen((p) => ({ ...p, [genId]: previous.params }));
+    setInteractiveByGen((i) => ({ ...i, [genId]: previous.interactiveState }));
+    setHistoryByGen((h) => ({
+      ...h,
+      [genId]: {
+        past: stack.past.slice(0, -1),
+        future: [currentSnap, ...stack.future.slice(0, 34)],
+      },
+    }));
+    showToast('已撤回至上一步状态');
+  }, [activeGenerator, composerOpen, historyByGen, currentParams, currentInteractiveState, showToast]);
+
+  const handleRedo = useCallback(() => {
+    if (!activeGenerator || composerOpen) return;
+    const genId = activeGenerator.id;
+    const stack = historyByGen[genId];
+    if (!stack || stack.future.length === 0) return;
+
+    const nextSnap = stack.future[0];
+    const currentSnap = cloneSnapshot({
+      params: currentParams,
+      interactiveState: currentInteractiveState,
+    });
+
+    setParamsByGen((p) => ({ ...p, [genId]: nextSnap.params }));
+    setInteractiveByGen((i) => ({ ...i, [genId]: nextSnap.interactiveState }));
+    setHistoryByGen((h) => ({
+      ...h,
+      [genId]: {
+        past: [...stack.past.slice(-34), currentSnap],
+        future: stack.future.slice(1),
+      },
+    }));
+    showToast('已重做下一步状态');
+  }, [activeGenerator, composerOpen, historyByGen, currentParams, currentInteractiveState, showToast]);
+
+  const handleRandomize = useCallback(() => {
+    if (!activeGenerator || composerOpen) return;
+    pushHistoryCheckpoint(activeGenerator.id, currentParams, currentInteractiveState);
+
+    const hasUploadedImage = Object.values(currentImages).some(Boolean);
+    const result = randomizeGeneratorState(
+      activeGenerator,
+      currentParams,
+      currentInteractiveState,
+      hasUploadedImage,
+      { lockColors, lockStructure }
+    );
+
+    setParamsByGen((prev) => ({
+      ...prev,
+      [activeGenerator.id]: result.params,
+    }));
+    setInteractiveByGen((prev) => ({
+      ...prev,
+      [activeGenerator.id]: result.interactiveState,
+    }));
+
+    if (lockColors) {
+      showToast('已随机变换构图（已锁定当前配色）');
+    } else if (lockStructure) {
+      showToast(`已切换美学配色 · ${result.schemeName}`);
+    } else {
+      showToast(`随机灵感 · ${result.schemeName}`);
+    }
+  }, [
+    activeGenerator,
+    composerOpen,
+    currentParams,
+    currentInteractiveState,
+    currentImages,
+    lockColors,
+    lockStructure,
+    pushHistoryCheckpoint,
+    showToast,
+  ]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (composerOpen) return;
+      if (e.key === 'Escape' && sidebarCollapsed) {
+        setSidebarCollapsed(false);
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !isTyping) {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y' && !isTyping) {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+
+      if (
+        !isTyping &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'r' &&
+        activeGenerator
+      ) {
+        e.preventDefault();
+        handleRandomize();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [composerOpen, sidebarCollapsed, activeGenerator, handleUndo, handleRedo, handleRandomize]);
+
+  const handleSelectGenerator = (id: string) => {
+    setComposerOpen(false);
+    setEditingComposerLayerId(null);
+    setActiveId(id);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  // Send or Sync current single-generator artwork directly into Multi-Layer Composer!
+  const handleSendToComposer = () => {
+    if (!activeGenerator) return;
+    const snapParams = JSON.parse(JSON.stringify(currentParams));
+    const snapInteractive = JSON.parse(JSON.stringify(currentInteractiveState));
+
+    if (editingComposerLayerId && composerLayers.some((l) => l.id === editingComposerLayerId)) {
+      setComposerLayers((prev) =>
+        prev.map((l) =>
+          l.id === editingComposerLayerId
+            ? {
+                ...l,
+                params: snapParams,
+                interactiveState: snapInteractive,
+                images: { ...currentImages },
+              }
+            : l
+        )
+      );
+      setEditingComposerLayerId(null);
+      setComposerOpen(true);
+      showToast(`已将精修结果同步回拼装台图层「${activeGenerator.name}」`);
+      return;
+    }
+
+    const newLayer: ComposerLayer = {
+      id: makeLayerId(),
+      name: activeGenerator.name,
+      kind: 'generator',
+      visible: true,
+      locked: false,
+      x: composerArtboard.width / 2,
+      y: composerArtboard.height / 2,
+      scale: 1,
+      rotateDeg: 0,
+      flipX: false,
+      opacity: 100,
+      blendMode: 'source-over',
+      generatorId: activeGenerator.id,
+      params: snapParams,
+      interactiveState: snapInteractive,
+      images: { ...currentImages },
+    };
+
+    setComposerLayers((prev) => [...prev, newLayer]);
+    setComposerOpen(true);
+    showToast(`已将「${activeGenerator.name}」送入多层拼装叠放台！`);
+  };
+
+  // Open a Composer layer inside Single Studio for deep freehand brushing / control-point editing
+  const handleEditComposerLayerInStudio = (genId: string, layer?: ComposerLayer) => {
+    if (layer) {
+      setParamsByGen((prev) => ({
+        ...prev,
+        [genId]: JSON.parse(JSON.stringify(layer.params || {})),
+      }));
+      if (layer.interactiveState) {
+        setInteractiveByGen((prev) => ({
+          ...prev,
+          [genId]: JSON.parse(JSON.stringify(layer.interactiveState)),
+        }));
+      }
+      if (layer.images) {
+        setImagesByGen((prev) => ({ ...prev, [genId]: { ...layer.images } }));
+      }
+      setEditingComposerLayerId(layer.id);
+    } else {
+      setEditingComposerLayerId(null);
+    }
+    setComposerOpen(false);
+    setActiveId(genId);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    showToast('已进入单品精修模式，完成后点击右上角「✓ 同步回拼装台」即可');
+  };
+
+  const handleParamChange = (key: string, value: any) => {
+    if (!activeGenerator) return;
+    const now = Date.now();
+    if (now - lastParamPushTimeRef.current > 900) {
+      pushHistoryCheckpoint(activeGenerator.id, currentParams, currentInteractiveState);
+    }
+    lastParamPushTimeRef.current = now;
+
+    setParamsByGen((prev) => ({
+      ...prev,
+      [activeGenerator.id]: {
+        ...activeGenerator.defaultParams,
+        ...(prev[activeGenerator.id] || {}),
+        [key]: value,
+      },
+    }));
+  };
+
+  const handleApplyPreset = (preset: PresetItem) => {
+    if (!activeGenerator) return;
+    pushHistoryCheckpoint(activeGenerator.id, currentParams, currentInteractiveState);
+    setParamsByGen((prev) => ({
+      ...prev,
+      [activeGenerator.id]: {
+        ...activeGenerator.defaultParams,
+        _fadeMode: 'none',
+        ...preset.params,
+      },
+    }));
+    if (preset.interactiveState !== undefined) {
+      setInteractiveByGen((prev) => ({
+        ...prev,
+        [activeGenerator.id]: JSON.parse(JSON.stringify(preset.interactiveState)),
+      }));
+    }
+    showToast(`已应用预设 · ${preset.name}`);
+  };
+
+  const handleSaveCustomPreset = (name: string) => {
+    if (!activeGenerator) return;
+    const newPreset: PresetItem = {
+      name,
+      params: JSON.parse(JSON.stringify(currentParams)),
+      interactiveState: JSON.parse(JSON.stringify(currentInteractiveState)),
+    };
+    setCustomPresetsByGen((prev) => {
+      const next = {
+        ...prev,
+        [activeGenerator.id]: [newPreset, ...(prev[activeGenerator.id] || [])],
+      };
+      saveCustomPresetsToStorage(next);
+      return next;
+    });
+    showToast(`已收藏至本地预设：${name}`);
+  };
+
+  const handleDeleteCustomPreset = (index: number) => {
+    if (!activeGenerator) return;
+    setCustomPresetsByGen((prev) => {
+      const list = [...(prev[activeGenerator.id] || [])];
+      list.splice(index, 1);
+      const next = { ...prev, [activeGenerator.id]: list };
+      saveCustomPresetsToStorage(next);
+      return next;
+    });
+    showToast('已移除收藏预设');
+  };
+
+  const handleReset = () => {
+    if (!activeGenerator) return;
+    pushHistoryCheckpoint(activeGenerator.id, currentParams, currentInteractiveState);
+    setParamsByGen((prev) => ({
+      ...prev,
+      [activeGenerator.id]: { ...activeGenerator.defaultParams },
+    }));
+    setInteractiveByGen((prev) => ({
+      ...prev,
+      [activeGenerator.id]: activeGenerator.createInitialInteractiveState
+        ? activeGenerator.createInitialInteractiveState()
+        : {},
+    }));
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    showToast('已重置为默认参数');
+  };
+
+  const handleUploadImage = (key: string, data: SampledImageData | undefined) => {
+    if (!activeGenerator) return;
+    setImagesByGen((prev) => ({
+      ...prev,
+      [activeGenerator.id]: {
+        ...(prev[activeGenerator.id] || {}),
+        [key]: data,
+      },
+    }));
+  };
+
+  const handleTriggerAction = (actionId: string) => {
+    if (!activeGenerator?.onAction) return;
+    pushHistoryCheckpoint(activeGenerator.id, currentParams, currentInteractiveState);
+    const res = activeGenerator.onAction(actionId, currentParams, currentInteractiveState);
+    if (res.params) {
+      setParamsByGen((prev) => ({
+        ...prev,
+        [activeGenerator.id]: res.params!,
+      }));
+    }
+    if (res.interactiveState) {
+      setInteractiveByGen((prev) => ({
+        ...prev,
+        [activeGenerator.id]: res.interactiveState!,
+      }));
+    }
+  };
+
+  const handleCanvasInteract = useCallback(
+    (ev: GeneratorInteractiveEvent) => {
+      if (!activeGenerator?.onCanvasInteract || !currentScene) return;
+      const gen = activeGenerator;
+      const [offX, offY] = currentScene.getContentOffset();
+      const localEv: GeneratorInteractiveEvent = {
+        ...ev,
+        x: ev.x - offX,
+        y: ev.y - offY,
+      };
+      if (localEv.type === 'pointerdown') {
+        pushHistoryCheckpoint(gen.id, currentParams, currentInteractiveState);
+      }
+      setInteractiveByGen((prev) => {
+        const latestState =
+          prev[gen.id] ??
+          (gen.createInitialInteractiveState ? gen.createInitialInteractiveState() : {});
+        const nextState = gen.onCanvasInteract!(localEv, currentParams, latestState);
+        if (!nextState) return prev;
+        return {
+          ...prev,
+          [gen.id]: nextState,
+        };
+      });
+    },
+    [activeGenerator, currentScene, currentParams, currentInteractiveState, pushHistoryCheckpoint]
+  );
+
+  // Mode 1: Multi-Layer Studio Composer!
+  if (composerOpen) {
+    return (
+      <>
+        <ComposerView
+          layers={composerLayers}
+          artboard={composerArtboard}
+          canvasTheme={canvasTheme}
+          onChangeLayers={setComposerLayers}
+          onChangeArtboard={setComposerArtboard}
+          onChangeCanvasTheme={setCanvasTheme}
+          onBackToGallery={() => {
+            setComposerOpen(false);
+            setActiveId(null);
+          }}
+          onOpenGeneratorStudio={handleEditComposerLayerInStudio}
+          onToast={showToast}
+        />
+        {toast && (
+          <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-zinc-900/95 border border-indigo-500/40 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-md animate-fade-in">
+            {toast}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  // Mode 2: Asset Gallery Overview
+  if (!activeGenerator || !currentScene) {
+    return (
+      <>
+        <GalleryView
+          generators={GENERATORS}
+          composerCount={composerLayers.length}
+          onSelect={handleSelectGenerator}
+          onOpenComposer={() => setComposerOpen(true)}
+        />
+        {toast && (
+          <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-zinc-900/95 border border-indigo-500/40 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-md animate-fade-in">
+            {toast}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  const exportSolidBg =
+    canvasTheme === 'solid-dark'
+      ? '#09090b'
+      : canvasTheme === 'solid-light'
+        ? '#ffffff'
+        : undefined;
+
+  const activeHistory = historyByGen[activeGenerator.id];
+  const canUndo = Boolean(activeHistory && activeHistory.past.length > 0);
+  const canRedo = Boolean(activeHistory && activeHistory.future.length > 0);
+
+  const filteredNavGenerators =
+    navCategory === 'all'
+      ? GENERATORS
+      : GENERATORS.filter((g) => g.category === navCategory || g.id === activeGenerator.id);
+
+  // Mode 3: Single Generator Deep Parametric & Interactive Studio
+  return (
+    <div className="h-screen w-screen flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
+      {/* Top Studio Tab Switcher Bar with Quick Category Filter & Composer Entry */}
+      <header className="h-12 shrink-0 bg-zinc-950 border-b border-zinc-800/90 flex items-center px-3 gap-2 z-20">
+        <button
+          type="button"
+          onClick={() => {
+            setEditingComposerLayerId(null);
+            setActiveId(null);
+          }}
+          className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-200 flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>总览</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setComposerOpen(true)}
+          className="h-8 px-2.5 rounded-lg bg-gradient-to-r from-indigo-600/90 to-fuchsia-600/90 hover:from-indigo-500 hover:to-fuchsia-500 text-xs font-medium text-white flex items-center gap-1.5 shrink-0 shadow cursor-pointer"
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>多层拼装台 ({composerLayers.length})</span>
+        </button>
+
+        <div className="hidden md:flex items-center gap-0.5 p-0.5 rounded-lg bg-zinc-900/90 border border-zinc-800/90 shrink-0">
+          {(
+            [
+              { id: 'all', label: '全部' },
+              { id: 'geometric', label: '几何' },
+              { id: 'tech', label: '机能' },
+              { id: 'interactive', label: '交互采样' },
+              { id: 'organic', label: '有机' },
+            ] as const
+          ).map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setNavCategory(cat.id)}
+              className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                navCategory === cat.id
+                  ? 'bg-zinc-800 text-zinc-100'
+                  : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="h-5 w-px bg-zinc-800 mx-0.5 shrink-0" />
+
+        <nav className="flex-1 flex items-center gap-1 overflow-x-auto py-1 no-scrollbar">
+          {filteredNavGenerators.map((gen) => {
+            const active = gen.id === activeGenerator.id;
+            return (
+              <button
+                key={gen.id}
+                type="button"
+                onClick={() => handleSelectGenerator(gen.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                  active
+                    ? 'bg-indigo-500 text-white shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900'
+                }`}
+              >
+                {gen.name}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      {/* Main Studio Workspace */}
+      <div className="flex-1 min-h-0 flex relative">
+        <ParamSidebar
+          generator={activeGenerator}
+          params={currentParams}
+          images={currentImages}
+          customPresets={customPresetsByGen[activeGenerator.id] || []}
+          collapsed={sidebarCollapsed}
+          canvasTheme={canvasTheme}
+          artboard={singleArtboard}
+          onChangeArtboard={(ab) => {
+            setSingleArtboard(ab);
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+          }}
+          onChangeParam={handleParamChange}
+          onApplyPreset={handleApplyPreset}
+          onSaveCustomPreset={handleSaveCustomPreset}
+          onDeleteCustomPreset={handleDeleteCustomPreset}
+          onUploadImage={handleUploadImage}
+          onTriggerAction={handleTriggerAction}
+          onChangeCanvasTheme={setCanvasTheme}
+          onToast={showToast}
+        />
+
+        <div className="flex-1 min-w-0 relative flex">
+          <ExportToolbar
+            generatorId={activeGenerator.id}
+            scene={currentScene}
+            zoom={zoom}
+            sidebarCollapsed={sidebarCollapsed}
+            exportSolidBg={exportSolidBg}
+            lockColors={lockColors}
+            lockStructure={lockStructure}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onToggleLockColors={() => {
+              setLockColors((prev) => {
+                const next = !prev;
+                if (next) setLockStructure(false);
+                return next;
+              });
+            }}
+            onToggleLockStructure={() => {
+              setLockStructure((prev) => {
+                const next = !prev;
+                if (next) setLockColors(false);
+                return next;
+              });
+            }}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+            onRandomize={handleRandomize}
+            onReset={handleReset}
+            onResetZoom={() => {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            }}
+            composerCount={composerLayers.length}
+            isEditingComposerLayer={Boolean(editingComposerLayerId)}
+            onSendToComposer={handleSendToComposer}
+            onToast={showToast}
+          />
+
+          <InteractiveCanvas
+            scene={currentScene}
+            canvasTheme={canvasTheme}
+            sidebarCollapsed={sidebarCollapsed}
+            zoom={zoom}
+            pan={pan}
+            interactionHint={activeGenerator.interactionHint}
+            hasInteractiveHandler={Boolean(activeGenerator.onCanvasInteract)}
+            onChangeZoomPan={(z, p) => {
+              setZoom(z);
+              setPan(p);
+            }}
+            onExpandSidebar={() => setSidebarCollapsed(false)}
+            onCanvasInteract={handleCanvasInteract}
+          />
+        </div>
+      </div>
+
+      {/* Floating Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-zinc-900/95 border border-indigo-500/40 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-md animate-fade-in">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+};
