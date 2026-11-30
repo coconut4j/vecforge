@@ -68,10 +68,10 @@ export interface ArtboardPreset {
 
 export const ARTBOARD_PRESETS: ArtboardPreset[] = [
   { id: '1:1', label: '1:1 方画幅 (1000×1000)', width: 1000, height: 1000 },
-  { id: '2:1', label: '2:1 痛车宽幅 (1800×900)', width: 1800, height: 900 },
-  { id: '3:1', label: '3:1 超长拉花条 (2100×700)', width: 2100, height: 700 },
+  { id: '2:1', label: '2:1 宽幅横版 (1800×900)', width: 1800, height: 900 },
+  { id: '3:1', label: '3:1 超宽横条 (2100×700)', width: 2100, height: 700 },
   { id: '16:9', label: '16:9 横屏海报 (1600×900)', width: 1600, height: 900 },
-  { id: '3:4', label: '3:4 竖版立牌背卡 (900×1200)', width: 900, height: 1200 },
+  { id: '3:4', label: '3:4 竖版背卡 (900×1200)', width: 900, height: 1200 },
 ];
 
 let layerUidCounter = 1;
@@ -110,12 +110,139 @@ export function createGeneratorLayer(
   };
 }
 
-export function createStarterTemplate(
-  templateId: 'itashaSide' | 'y2kStandee' | 'streetPoster' | 'empty'
-): { artboard: ArtboardPreset; layers: ComposerLayer[] } {
+export type StarterTemplateId =
+  | 'techBanner'
+  | 'popCollage'
+  | 'ornateCard'
+  | 'y2kStandee'
+  | 'empty';
+
+export function createStarterTemplate(templateId: StarterTemplateId): {
+  artboard: ArtboardPreset;
+  layers: ComposerLayer[];
+} {
   if (templateId === 'empty') {
-    const ab = ARTBOARD_PRESETS[1];
+    const ab = ARTBOARD_PRESETS[0];
     return { artboard: ab, layers: [] };
+  }
+
+  if (templateId === 'popCollage') {
+    const ab = ARTBOARD_PRESETS[1]; // 1800 x 900
+    return {
+      artboard: ab,
+      layers: [
+        createGeneratorLayer('popTypography', ab.width, ab.height, {
+          name: '背景 · 空心错位叠影字',
+          x: 900,
+          y: 450,
+          scale: 1.25,
+          opacity: 55,
+          params: {
+            ...GENERATOR_MAP.get('popTypography')!.defaultParams,
+            typoMode: 'hollowEcho',
+            mainText: 'POP // STUDIO',
+            kanaSub: '',
+            primaryColor: '#2dd4bf',
+            secondaryColor: '#fb7185',
+            accentColor: '#fde047',
+          },
+        }),
+        createGeneratorLayer('popStarCluster', ab.width, ab.height, {
+          name: '中景 · 多描边波普贴纸簇',
+          x: 900,
+          y: 430,
+          scale: 0.96,
+          params: {
+            ...GENERATOR_MAP.get('popStarCluster')!.defaultParams,
+            primaryColor: '#fb7185',
+            secondaryColor: '#2dd4bf',
+            accentColor: '#fde047',
+          },
+        }),
+        createGeneratorLayer('popTypography', ab.width, ab.height, {
+          name: '主标题 · 充气泡泡立体字',
+          x: 900,
+          y: 465,
+          scale: 0.92,
+          params: {
+            ...GENERATOR_MAP.get('popTypography')!.defaultParams,
+            typoMode: 'bubbleGraffiti',
+            mainText: 'SPARK!',
+            kanaSub: 'VECTOR GRAPHIC // VOL.01',
+            fontSize: 188,
+            letterSpacing: -6,
+            italicText: false,
+            primaryColor: '#fb7185',
+            secondaryColor: '#2dd4bf',
+            accentColor: '#fef08a',
+          },
+        }),
+        createGeneratorLayer('racingPlate', ab.width, ab.height, {
+          name: '页脚 · 多版式胶囊标签条',
+          x: 900,
+          y: 770,
+          scale: 0.82,
+          params: {
+            ...GENERATOR_MAP.get('racingPlate')!.defaultParams,
+            plateMode: 'sponsorHoriz',
+            sponsorList: 'VECTOR, GRAPHIC, STUDIO, TYPE, LAB',
+            primaryColor: '#fb7185',
+            secondaryColor: '#14b8a6',
+          },
+        }),
+      ],
+    };
+  }
+
+  if (templateId === 'ornateCard') {
+    const ab = ARTBOARD_PRESETS[4]; // 900 x 1200
+    return {
+      artboard: ab,
+      layers: [
+        createGeneratorLayer('opMoire', ab.width, ab.height, {
+          name: '暗纹 · 双极莫尔光环',
+          x: 450,
+          y: 600,
+          scale: 0.96,
+          opacity: 42,
+          params: {
+            ...GENERATOR_MAP.get('opMoire')!.defaultParams,
+            primaryColor: '#9333ea',
+            secondaryColor: '#eab308',
+            accentColor: '#fde047',
+          },
+        }),
+        createGeneratorLayer('comicFrame', ab.width, ab.height, {
+          name: '主框 · 古典角花双金边画框',
+          x: 450,
+          y: 560,
+          scale: 0.95,
+          params: {
+            ...GENERATOR_MAP.get('comicFrame')!.defaultParams,
+            frameStyle: 'gothicTarot',
+            interiorMode: 'speedLines',
+            tiltAngle: 0,
+          },
+        }),
+        createGeneratorLayer('popTypography', ab.width, ab.height, {
+          name: '标题 · 鎏金模切立体字',
+          x: 450,
+          y: 1020,
+          scale: 0.72,
+          params: {
+            ...GENERATOR_MAP.get('popTypography')!.defaultParams,
+            typoMode: 'stickerExtrude',
+            mainText: 'ARCANA',
+            kanaSub: 'ORNATE EDITION // NO.08',
+            primaryColor: '#fef08a',
+            secondaryColor: '#9333ea',
+            accentColor: '#eab308',
+            inkColor: '#09090b',
+            stickerColor: '#eab308',
+          },
+        }),
+      ],
+    };
   }
 
   if (templateId === 'y2kStandee') {
@@ -180,73 +307,13 @@ export function createStarterTemplate(
     };
   }
 
-  if (templateId === 'streetPoster') {
-    const ab = ARTBOARD_PRESETS[3]; // 1600 x 900
-    return {
-      artboard: ab,
-      layers: [
-        createGeneratorLayer('patternShatter', ab.width, ab.height, {
-          name: '底纹 · 参数几何碎裂',
-          x: 800,
-          y: 450,
-          scale: 1.25,
-          opacity: 75,
-        }),
-        createGeneratorLayer('sprayBrush', ab.width, ab.height, {
-          name: '底喷 · 纯无字黄色涂抹条',
-          x: 780,
-          y: 470,
-          scale: 1.12,
-          rotateDeg: 6,
-          params: {
-            ...GENERATOR_MAP.get('sprayBrush')!.defaultParams,
-            partOutput: 'baseNoText',
-            bannerWidth: 1120,
-            bannerHeight: 220,
-            primaryColor: '#facc15',
-            secondaryColor: '#18181b',
-            accentColor: '#fb923c',
-          },
-        }),
-        createGeneratorLayer('sprayBrush', ab.width, ab.height, {
-          name: '主横幅 · 街头喷漆压字',
-          x: 800,
-          y: 440,
-          scale: 1.08,
-          rotateDeg: -5,
-          params: {
-            ...GENERATOR_MAP.get('sprayBrush')!.defaultParams,
-            bannerWidth: 1080,
-            mainText: 'OVERRIDE // 破界',
-            subText: 'VECTOR STREET COMPOSITOR',
-            primaryColor: '#dc2626',
-            secondaryColor: '#18181b',
-            accentColor: '#fde047',
-          },
-        }),
-        createGeneratorLayer('tacticalLabel', ab.width, ab.height, {
-          name: '角标 · 高危战术封条',
-          x: 1290,
-          y: 745,
-          scale: 0.58,
-          params: {
-            ...GENERATOR_MAP.get('tacticalLabel')!.defaultParams,
-            layoutMode: 'chamferSeal',
-            indexCode: '99',
-            headline: 'STREET // SPEC-X',
-          },
-        }),
-      ],
-    };
-  }
-
-  // Default: 'itashaSide' (1800 x 900 Full Itasha Car-Side Livery Suite!)
+  // Default: 'techBanner' (1800 x 900 Graphic Composition!)
   const ab = ARTBOARD_PRESETS[1]; // 1800 x 900
   return {
     artboard: ab,
     layers: [
       createGeneratorLayer('warpedChecker', ab.width, ab.height, {
-        name: '底纹 · 飘扬赛车方格旗',
+        name: '底纹 · 空间曲面方格纹理',
         x: 520,
         y: 520,
         scale: 0.92,
@@ -260,7 +327,7 @@ export function createStarterTemplate(
         },
       }),
       createGeneratorLayer('ribbonSweep', ab.width, ab.height, {
-        name: '腰线 · 痛车竞速流线 + 方格尾',
+        name: '流线 · 多轨折带与方格渐隐尾',
         x: 920,
         y: 470,
         scale: 1.35,
@@ -275,19 +342,19 @@ export function createStarterTemplate(
         },
       }),
       createGeneratorLayer('liveryRibbon', ab.width, ab.height, {
-        name: '中景 · 机能破片刀锋群',
+        name: '中景 · 几何刀锋切块',
         x: 1160,
         y: 420,
         scale: 0.95,
       }),
       createGeneratorLayer('sprayBrush', ab.width, ab.height, {
-        name: '主视觉 · 喷涂涂抹横幅 (EXUSIAI)',
+        name: '主视觉 · 喷涂涂抹横幅',
         x: 680,
         y: 430,
         scale: 0.96,
       }),
       createGeneratorLayer('hudPlayer', ab.width, ab.height, {
-        name: '顶栏 · 印象曲遥测进度条',
+        name: '顶栏 · 音频频谱进度条',
         x: 1320,
         y: 155,
         scale: 0.68,
@@ -297,7 +364,7 @@ export function createStarterTemplate(
         },
       }),
       createGeneratorLayer('tacticalLabel', ab.width, ab.height, {
-        name: '前翼角标 · 复合机能铭牌 007',
+        name: '角标 · 瑞士网格机能铭牌',
         x: 340,
         y: 735,
         scale: 0.56,
@@ -490,7 +557,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
     [artboard.width, artboard.height, getTransformMetrics, zoom, pan]
   );
 
-  // Render all layers onto a target 2D context (used for both live preview AND 1x/2x/4x PNG export!)
+  // Render all layers onto a target 2D context
   const renderCompositionToContext = useCallback(
     (ctx: CanvasRenderingContext2D, includeSolidBg?: string) => {
       if (includeSolidBg) {
@@ -526,7 +593,14 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
         ctx.restore();
       }
     },
-    [artboard.width, artboard.height, layers, getLayerLocalSize, builtScenesMap, imageTick]
+    [
+      artboard.width,
+      artboard.height,
+      builtScenesMap,
+      getLayerLocalSize,
+      imageTick,
+      layers,
+    ]
   );
 
   // Live Interactive Viewport Render
@@ -647,7 +721,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
     return () => ro.disconnect();
   }, [drawViewport]);
 
-  // Spacebar Pan & Wheel Zoom
+  // Spacebar Pan + Arrow Key Pixel Nudging + Cmd/Ctrl+D Duplicate + Delete Layer!
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -655,6 +729,49 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
       if (e.code === 'Space') {
         e.preventDefault();
         setSpacePressed(true);
+        return;
+      }
+
+      if (!selectedId) return;
+      const step = e.shiftKey ? 20 : 2;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        onChangeLayers((prev) =>
+          prev.map((l) => (l.id === selectedId && !l.locked ? { ...l, x: l.x - step } : l))
+        );
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        onChangeLayers((prev) =>
+          prev.map((l) => (l.id === selectedId && !l.locked ? { ...l, x: l.x + step } : l))
+        );
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        onChangeLayers((prev) =>
+          prev.map((l) => (l.id === selectedId && !l.locked ? { ...l, y: l.y - step } : l))
+        );
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        onChangeLayers((prev) =>
+          prev.map((l) => (l.id === selectedId && !l.locked ? { ...l, y: l.y + step } : l))
+        );
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        onChangeLayers((prev) => prev.filter((l) => !(l.id === selectedId && !l.locked)));
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        onChangeLayers((prev) => {
+          const cur = prev.find((l) => l.id === selectedId);
+          if (!cur) return prev;
+          const dup: ComposerLayer = {
+            ...JSON.parse(JSON.stringify(cur)),
+            id: makeLayerId(),
+            name: `${cur.name} 副本`,
+            x: cur.x + 32,
+            y: cur.y + 32,
+          };
+          setSelectedId(dup.id);
+          return [...prev, dup];
+        });
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -669,7 +786,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, []);
+  }, [onChangeLayers, selectedId]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -1062,7 +1179,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
     if (toClipboard) {
       try {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-        onToast('已复制合成 2x 透明 PNG 到剪贴板（可直接 Ctrl+V 粘贴进 PS！）');
+        onToast('已复制合成 2x 透明 PNG 到剪贴板（可直接 Ctrl+V 粘贴进 PS）');
       } catch {
         onToast('当前浏览器限制剪贴板图片写入，请点击保存 PNG');
       }
@@ -1073,12 +1190,12 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `composite-${artboard.width}x${artboard.height}@${scale}x.png`;
+    a.download = `vecforge-composition-${artboard.width}x${artboard.height}@${scale}x.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 3000);
-    onToast(`已导出 ${scale}x 合成高清 PNG (${off.width}×${off.height})`);
+    onToast(`已导出 ${scale}x 透明合成 PNG (${off.width}×${off.height})`);
     setPngMenuOpen(false);
   };
 
@@ -1278,7 +1395,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
               setZoom(1);
               setPan({ x: 0, y: 0 });
             }}
-            className="h-8 px-2.5 rounded-lg bg-zinc-900 border border-zinc-700/80 text-xs text-zinc-200 focus:outline-none focus:border-indigo-500 cursor-pointer"
+            className="h-8 px-2 rounded-lg bg-zinc-900 border border-zinc-700/80 text-xs text-zinc-200 focus:outline-none focus:border-indigo-500 cursor-pointer"
           >
             {ARTBOARD_PRESETS.map((ab) => (
               <option key={ab.id} value={ab.id}>
@@ -1337,7 +1454,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
             </button>
 
             {pngMenuOpen && (
-              <div className="absolute right-0 top-full mt-2 w-60 rounded-xl bg-zinc-900 border border-zinc-700 shadow-2xl p-1.5 z-50 space-y-0.5">
+              <div className="absolute right-0 top-full mt-2 w-64 rounded-xl bg-zinc-900 border border-zinc-700 shadow-2xl p-1.5 z-50 space-y-0.5">
                 {[1, 2, 4].map((sc) => (
                   <button
                     key={sc}
@@ -1358,7 +1475,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
                   className="w-full px-2.5 py-2 rounded-lg hover:bg-zinc-800 text-left flex items-center gap-2 text-xs text-sky-300 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  <span>复制 2x PNG 贴进 PS</span>
+                  <span>复制 2x PNG 到剪贴板</span>
                 </button>
               </div>
             )}
@@ -1374,14 +1491,15 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
           <div className="p-3 border-b border-zinc-800/80 space-y-2">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>一键成套大招构图模板</span>
+              <span>组合试验构图示例</span>
             </div>
             <div className="grid grid-cols-2 gap-1.5">
               {(
                 [
-                  { id: 'itashaSide', label: '痛车车侧全套' },
-                  { id: 'y2kStandee', label: 'Y2K 立牌背卡' },
-                  { id: 'streetPoster', label: '街头涂鸦横幅' },
+                  { id: 'popCollage', label: '波普贴纸横幅' },
+                  { id: 'techBanner', label: '机能流线横幅' },
+                  { id: 'ornateCard', label: '古典画框背卡' },
+                  { id: 'y2kStandee', label: 'Y2K 竖版海报' },
                   { id: 'empty', label: '清空新建画板' },
                 ] as const
               ).map((tpl) => (
@@ -1394,7 +1512,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
                     onChangeLayers(built.layers);
                     setZoom(1);
                     setPan({ x: 0, y: 0 });
-                    onToast(`已载入组合模板：${tpl.label}`);
+                    onToast(`已载入示例构图：${tpl.label}`);
                   }}
                   className="py-1.5 px-2 rounded-lg bg-zinc-800/90 hover:bg-indigo-500/20 border border-zinc-700/70 hover:border-indigo-500/40 text-[11px] text-zinc-200 transition-colors cursor-pointer truncate"
                 >
@@ -1434,7 +1552,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
                     autoFocus
                     value={addFilter}
                     onChange={(e) => setAddFilter(e.target.value)}
-                    placeholder="搜索 40 种矢量生成器..."
+                    placeholder="搜索 44 种矢量生成器..."
                     className="w-full px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
                   />
                 </div>

@@ -85,8 +85,8 @@ export const App: React.FC = () => {
   const [navCategory, setNavCategory] = useState<'all' | GeneratorDefinition['category']>('all');
   const [singleArtboard, setSingleArtboard] = useState<ArtboardPreset>(ARTBOARD_PRESETS[0]);
 
-  // Multi-Layer Composer State (preloaded with the 6-layer Itasha Side Livery Starter Suite!)
-  const initialComposer = useMemo(() => createStarterTemplate('itashaSide'), []);
+  // Multi-Layer Composer State
+  const initialComposer = useMemo(() => createStarterTemplate('techBanner'), []);
   const [composerArtboard, setComposerArtboard] = useState<ArtboardPreset>(
     initialComposer.artboard
   );

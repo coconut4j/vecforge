@@ -117,7 +117,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索 40 款素材 / ID..."
+                placeholder={`搜索 ${generators.length} 款素材 / ID...`}
                 className="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors"
               />
             </div>

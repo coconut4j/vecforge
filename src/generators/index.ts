@@ -3,12 +3,14 @@ import { archBadgeGenerator } from './archBadge';
 import { artTypeGenerator } from './artType';
 import { barcodeGenerator } from './barcode';
 import { bauhausGridGenerator } from './bauhausGrid';
+import { comicFrameGenerator } from './comicFrame';
 import { concentricCircleGenerator } from './concentricCircle';
 import { contourGenerator } from './contour';
 import { dashLineGenerator } from './dashLine';
 import { dotMatrixGenerator } from './dotMatrix';
 import { extruded3dGenerator } from './extruded3d';
 import { fakeCodeGenerator } from './fakeCode';
+import { focusBurstGenerator } from './focusBurst';
 import { freeDrawGenerator } from './freeDraw';
 import { globeSphereGenerator } from './globeSphere';
 import { halftoneGenerator } from './halftone';
@@ -26,6 +28,10 @@ import { patternShatterGenerator } from './patternShatter';
 import { pixelIconGenerator } from './pixelIcon';
 import { plumpCharmGenerator } from './plumpCharm';
 import { polygonGridGenerator } from './polygonGrid';
+import { polyShardGenerator } from './polyShard';
+import { popStarClusterGenerator } from './popStarCluster';
+import { popTypographyGenerator } from './popTypography';
+import { racingPlateGenerator } from './racingPlate';
 import { raysGenerator } from './rays';
 import { ribbonSweepGenerator } from './ribbonSweep';
 import { ringArrayGenerator } from './ringArray';
@@ -41,10 +47,16 @@ import { waveTextureGenerator } from './waveTexture';
 import { y2kRingGenerator } from './y2kRing';
 
 /**
- * Ordered with the signature Itasha, Street Livery & High-Order Vector Studios up front (40 total)
+ * 46 Pure Frontend Parametric & Interactive Vector Asset Generators
  */
 export const GENERATORS: GeneratorDefinition[] = [
   sprayBrushGenerator,
+  polyShardGenerator,
+  focusBurstGenerator,
+  popStarClusterGenerator,
+  popTypographyGenerator,
+  comicFrameGenerator,
+  racingPlateGenerator,
   ribbonSweepGenerator,
   metaballFluidGenerator,
   warpedCheckerGenerator,
