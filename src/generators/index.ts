@@ -1,3 +1,8 @@
+import { pathOrnaments } from './pathOrnaments';
+import { seamlessTile } from './seamlessTile';
+import { foldStencil } from './foldStencil';
+import { overprint } from './overprint';
+import { dimensionLabel } from './dimensionLabel';
 import { GeneratorDefinition } from '../core/types';
 import { archBadgeGenerator } from './archBadge';
 import { artTypeGenerator } from './artType';
@@ -13,6 +18,7 @@ import { fakeCodeGenerator } from './fakeCode';
 import { focusBurstGenerator } from './focusBurst';
 import { freeDrawGenerator } from './freeDraw';
 import { globeSphereGenerator } from './globeSphere';
+import { guillocheGenerator } from './guilloche';
 import { halftoneGenerator } from './halftone';
 import { hudLinesGenerator } from './hudLines';
 import { hudPlayerGenerator } from './hudPlayer';
@@ -47,9 +53,13 @@ import { waveTextureGenerator } from './waveTexture';
 import { y2kRingGenerator } from './y2kRing';
 
 /**
- * 46 Pure Frontend Parametric & Interactive Vector Asset Generators
+ * Pure Frontend Parametric & Interactive Vector Asset Generators
  */
 export const GENERATORS: GeneratorDefinition[] = [
+  seamlessTile,
+  foldStencil,
+  overprint,
+  dimensionLabel,
   sprayBrushGenerator,
   polyShardGenerator,
   focusBurstGenerator,
@@ -62,6 +72,7 @@ export const GENERATORS: GeneratorDefinition[] = [
   warpedCheckerGenerator,
   tacticalLabelGenerator,
   opMoireGenerator,
+  guillocheGenerator,
   liveryRibbonGenerator,
   hudPlayerGenerator,
   patternShatterGenerator,
@@ -99,5 +110,5 @@ export const GENERATORS: GeneratorDefinition[] = [
 ];
 
 export const GENERATOR_MAP = new Map<string, GeneratorDefinition>(
-  GENERATORS.map((g) => [g.id, g])
+  [...GENERATORS, pathOrnaments].map((g) => [g.id, g])
 );

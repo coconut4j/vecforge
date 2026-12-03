@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Layers } from 'lucide-react';
 import { GENERATORS, GENERATOR_MAP } from './generators';
-import { GalleryView } from './components/GalleryView';
+import { OutlineView } from './components/OutlineView';
+import { CATEGORIES, GalleryView } from './components/GalleryView';
 import { CanvasTheme, ParamSidebar } from './components/ParamSidebar';
 import { InteractiveCanvas } from './components/InteractiveCanvas';
 import { ExportToolbar } from './components/ExportToolbar';
@@ -14,7 +15,6 @@ import {
   makeLayerId,
 } from './components/ComposerView';
 import {
-  GeneratorDefinition,
   GeneratorInteractiveEvent,
   PresetItem,
   SampledImageData,
@@ -63,8 +63,9 @@ function saveCustomPresetsToStorage(data: Record<string, PresetItem[]>) {
   }
 }
 
-function readInitialRouteFromHash(): { mode: 'gallery' | 'composer' | 'generator'; genId: string | null } {
+function readInitialRouteFromHash(): { mode: 'outline' | 'gallery' | 'composer' | 'generator'; genId: string | null } {
   const hash = window.location.hash.replace(/^#/, '');
+  if (hash === 'outline') return { mode: 'outline', genId: null };
   if (!hash) return { mode: 'gallery', genId: null };
   if (hash === 'composer' || hash === 'mode=composer') {
     return { mode: 'composer', genId: null };
@@ -78,11 +79,11 @@ function readInitialRouteFromHash(): { mode: 'gallery' | 'composer' | 'generator
 
 export const App: React.FC = () => {
   const initRoute = readInitialRouteFromHash();
+  const [outlineOpen, setOutlineOpen] = useState(initRoute.mode === 'outline');
   const [composerOpen, setComposerOpen] = useState<boolean>(initRoute.mode === 'composer');
   const [activeId, setActiveId] = useState<string | null>(initRoute.genId);
   const [editingComposerLayerId, setEditingComposerLayerId] = useState<string | null>(null);
 
-  const [navCategory, setNavCategory] = useState<'all' | GeneratorDefinition['category']>('all');
   const [singleArtboard, setSingleArtboard] = useState<ArtboardPreset>(ARTBOARD_PRESETS[0]);
 
   // Multi-Layer Composer State
@@ -125,7 +126,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     try {
-      if (composerOpen) {
+      if (outlineOpen) {
+        window.history.replaceState(null, '', '#outline');
+      } else if (composerOpen) {
         window.history.replaceState(null, '', '#composer');
       } else if (activeId) {
         window.history.replaceState(null, '', `#tab=${activeId}`);
@@ -135,11 +138,12 @@ export const App: React.FC = () => {
     } catch {
       // Ignore SecurityError in strict file:// environments
     }
-  }, [activeId, composerOpen]);
+  }, [activeId, composerOpen, outlineOpen]);
 
   useEffect(() => {
     const onHashChange = () => {
       const r = readInitialRouteFromHash();
+      setOutlineOpen(r.mode === 'outline');
       setComposerOpen(r.mode === 'composer');
       setActiveId(r.genId);
     };
@@ -310,7 +314,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (composerOpen) return;
+      if (composerOpen || outlineOpen) return;
       if (e.key === 'Escape' && sidebarCollapsed) {
         setSidebarCollapsed(false);
         return;
@@ -351,7 +355,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [composerOpen, sidebarCollapsed, activeGenerator, handleUndo, handleRedo, handleRandomize]);
+  }, [composerOpen, outlineOpen, sidebarCollapsed, activeGenerator, handleUndo, handleRedo, handleRandomize]);
 
   const handleSelectGenerator = (id: string) => {
     setComposerOpen(false);
@@ -559,6 +563,8 @@ export const App: React.FC = () => {
       const [offX, offY] = currentScene.getContentOffset();
       const localEv: GeneratorInteractiveEvent = {
         ...ev,
+        canvasWidth: currentScene.width,
+        canvasHeight: currentScene.height,
         x: ev.x - offX,
         y: ev.y - offY,
       };
@@ -579,6 +585,19 @@ export const App: React.FC = () => {
     },
     [activeGenerator, currentScene, currentParams, currentInteractiveState, pushHistoryCheckpoint]
   );
+
+  if (outlineOpen) return <OutlineView onBack={() => setOutlineOpen(false)} onDecorate={(outline,w,h) => {
+    const id = 'pathOrnaments';
+    const scale = 0.88 * Math.min(singleArtboard.width / w, singleArtboard.height / h);
+    const points = outline.map(([x,y]) => [
+      0.5 + (x-w/2)*scale/singleArtboard.width,
+      0.5 + (y-h/2)*scale/singleArtboard.height,
+    ]);
+    setInteractiveByGen(prev => ({...prev,[id]:{points}}));
+    setParamsByGen(prev => ({...prev,[id]:{...prev[id],closed:true}}));
+    setOutlineOpen(false);
+    handleSelectGenerator(id);
+  }} />;
 
   // Mode 1: Multi-Layer Studio Composer!
   if (composerOpen) {
@@ -615,6 +634,7 @@ export const App: React.FC = () => {
           generators={GENERATORS}
           composerCount={composerLayers.length}
           onSelect={handleSelectGenerator}
+          onOpenOutline={() => setOutlineOpen(true)}
           onOpenComposer={() => setComposerOpen(true)}
         />
         {toast && (
@@ -636,11 +656,6 @@ export const App: React.FC = () => {
   const activeHistory = historyByGen[activeGenerator.id];
   const canUndo = Boolean(activeHistory && activeHistory.past.length > 0);
   const canRedo = Boolean(activeHistory && activeHistory.future.length > 0);
-
-  const filteredNavGenerators =
-    navCategory === 'all'
-      ? GENERATORS
-      : GENERATORS.filter((g) => g.category === navCategory || g.id === activeGenerator.id);
 
   // Mode 3: Single Generator Deep Parametric & Interactive Studio
   return (
@@ -668,52 +683,12 @@ export const App: React.FC = () => {
           <span>多层拼装台 ({composerLayers.length})</span>
         </button>
 
-        <div className="hidden md:flex items-center gap-0.5 p-0.5 rounded-lg bg-zinc-900/90 border border-zinc-800/90 shrink-0">
-          {(
-            [
-              { id: 'all', label: '全部' },
-              { id: 'geometric', label: '几何' },
-              { id: 'tech', label: '机能' },
-              { id: 'interactive', label: '交互采样' },
-              { id: 'organic', label: '有机' },
-            ] as const
-          ).map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setNavCategory(cat.id)}
-              className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                navCategory === cat.id
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="h-5 w-px bg-zinc-800 mx-0.5 shrink-0" />
-
-        <nav className="flex-1 flex items-center gap-1 overflow-x-auto py-1 no-scrollbar">
-          {filteredNavGenerators.map((gen) => {
-            const active = gen.id === activeGenerator.id;
-            return (
-              <button
-                key={gen.id}
-                type="button"
-                onClick={() => handleSelectGenerator(gen.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer shrink-0 ${
-                  active
-                    ? 'bg-indigo-500 text-white shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900'
-                }`}
-              >
-                {gen.name}
-              </button>
-            );
-          })}
-        </nav>
+        <select aria-label="切换素材" value={activeGenerator.id} onChange={e => handleSelectGenerator(e.target.value)}
+          className="min-w-0 max-w-xs h-8 rounded-lg bg-zinc-900 border border-zinc-800 px-2 text-xs">
+          {CATEGORIES.slice(1).map(cat => <optgroup key={cat.id} label={cat.label}>
+            {(GENERATORS.includes(activeGenerator) ? GENERATORS : [...GENERATORS, activeGenerator]).filter(g => g.category === cat.id).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </optgroup>)}
+        </select>
       </header>
 
       {/* Main Studio Workspace */}
@@ -781,6 +756,16 @@ export const App: React.FC = () => {
             onToast={showToast}
           />
 
+          {activeGenerator.id === 'seamlessTile' && (
+            <figure className="absolute bottom-8 right-3 z-10 pointer-events-none bg-zinc-950 border border-zinc-700 rounded-lg p-2">
+              <div aria-label="纹样实时拼接预览" className="w-28" style={{
+                aspectRatio: currentScene.width / currentScene.height,
+                backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(currentScene.toSvgString())}")`,
+                backgroundSize: '33.333333% 33.333333%',
+              }} />
+              <figcaption className="text-center text-xs text-zinc-300">3×3 拼接预览</figcaption>
+            </figure>
+          )}
           <InteractiveCanvas
             scene={currentScene}
             canvasTheme={canvasTheme}

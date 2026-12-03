@@ -105,6 +105,8 @@ export interface SampledImageData {
 }
 
 export interface GeneratorInteractiveEvent {
+  canvasWidth?: number;
+  canvasHeight?: number;
   type: 'pointerdown' | 'pointermove' | 'pointerup';
   /** Coordinates in scene space (e.g. 0..width, 0..height) */
   x: number;
