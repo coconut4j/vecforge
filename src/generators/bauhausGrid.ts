@@ -1,4 +1,4 @@
-import { createRng, DEG2RAD, fmt } from '../core/math';
+import { createRng, fmt, starPath } from '../core/math';
 import { SceneBuilder } from '../core/scene';
 import { GeneratorDefinition } from '../core/types';
 
@@ -29,17 +29,6 @@ const PALETTES: Record<string, { bg: string; colors: string[] }> = {
     colors: ['#e07a5f', '#3d405b', '#81b29a', '#f2cc8f'],
   },
 };
-
-function starPath(cx: number, cy: number, r: number, ir: number, n: number, rotDeg = -90): string {
-  const cmds: string[] = [];
-  for (let i = 0; i < n * 2; i++) {
-    const rad = i % 2 === 0 ? r : ir;
-    const a = (rotDeg + (180 / n) * i) * DEG2RAD;
-    cmds.push(`${i === 0 ? 'M' : 'L'} ${fmt(cx + rad * Math.cos(a))} ${fmt(cy + rad * Math.sin(a))}`);
-  }
-  cmds.push('Z');
-  return cmds.join(' ');
-}
 
 function renderBauhausTile(
   scene: SceneBuilder,

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Layers } from 'lucide-react';
-import { GENERATORS, GENERATOR_MAP } from './generators';
+import { displayCategory, GENERATORS, GENERATOR_MAP } from './generators';
 import { OutlineView } from './components/OutlineView';
 import { CATEGORIES, GalleryView } from './components/GalleryView';
 import { CanvasTheme, ParamSidebar } from './components/ParamSidebar';
@@ -594,7 +594,7 @@ export const App: React.FC = () => {
       0.5 + (y-h/2)*scale/singleArtboard.height,
     ]);
     setInteractiveByGen(prev => ({...prev,[id]:{points}}));
-    setParamsByGen(prev => ({...prev,[id]:{...prev[id],closed:true}}));
+    setParamsByGen(prev => ({...prev,[id]:{...prev[id],trajectory:'draw',closed:true}}));
     setOutlineOpen(false);
     handleSelectGenerator(id);
   }} />;
@@ -686,7 +686,7 @@ export const App: React.FC = () => {
         <select aria-label="切换素材" value={activeGenerator.id} onChange={e => handleSelectGenerator(e.target.value)}
           className="min-w-0 max-w-xs h-8 rounded-lg bg-zinc-900 border border-zinc-800 px-2 text-xs">
           {CATEGORIES.slice(1).map(cat => <optgroup key={cat.id} label={cat.label}>
-            {(GENERATORS.includes(activeGenerator) ? GENERATORS : [...GENERATORS, activeGenerator]).filter(g => g.category === cat.id).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            {GENERATORS.filter(g => displayCategory(g) === cat.id).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
           </optgroup>)}
         </select>
       </header>

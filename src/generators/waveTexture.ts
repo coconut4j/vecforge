@@ -2,14 +2,27 @@ import { DEG2RAD, fmt, lerpColor } from '../core/math';
 import { SceneBuilder } from '../core/scene';
 import { GeneratorDefinition } from '../core/types';
 
+import { choice } from './designControls';
+
+function waveHeight(shape: string, theta: number) {
+  const sine = Math.sin(theta);
+  switch (shape) {
+    case 'triangle': return 2 * Math.asin(sine) / Math.PI;
+    case 'scallop': return 1 - 2 * Math.abs(Math.cos(theta / 2));
+    case 'harmonic': return 0.7 * sine + 0.3 * Math.sin(3 * theta);
+    default: return sine;
+  }
+}
+
 export const waveTextureGenerator: GeneratorDefinition = {
   id: 'waveTexture',
   name: '波浪',
   enName: 'waveTexture',
   category: 'geometric',
   categoryLabel: '几何与曲线',
-  description: '连续正弦波浪纹理，支持相位偏移与可无缝平铺的重复单元导出',
+  description: '正弦波、折线波、扇贝纹与复合波纹理，支持相位偏移与可无缝平铺的重复单元导出',
   params: [
+    choice('waveShape', '波形', { sine: '正弦波', triangle: '折线波', scallop: '扇贝纹', harmonic: '复合波' }),
     { key: 'spacing', label: '线条间距', type: 'slider', min: 10, max: 140, step: 1 },
     { key: 'amplitude', label: '波浪幅度', type: 'slider', min: 2, max: 160, step: 1 },
     { key: 'frequency', label: '波浪频率', type: 'slider', min: 1, max: 16, step: 1 },
@@ -34,6 +47,7 @@ export const waveTextureGenerator: GeneratorDefinition = {
     },
   ],
   defaultParams: {
+    waveShape: 'sine',
     spacing: 32,
     amplitude: 34,
     frequency: 4,
@@ -45,6 +59,7 @@ export const waveTextureGenerator: GeneratorDefinition = {
     colorEnd: '#38bdf8',
   },
   presets: [
+    { name: '层叠扇贝纹', params: { waveShape: 'scallop', spacing: 52, amplitude: 24, phaseStep: 0, frequency: 7 } },
     { name: '标准海浪纹', params: { spacing: 32, amplitude: 34, frequency: 4, phaseStep: 0, strokeWidth: 4, seamlessTile: false } },
     { name: '欧普干涉莫列波', params: { spacing: 18, amplitude: 55, frequency: 3, phaseStep: 14, strokeWidth: 2.2, seamlessTile: false } },
     { name: '无缝平铺图案块', params: { spacing: 40, amplitude: 32, frequency: 2, phaseStep: 0, strokeWidth: 6, seamlessTile: true } },
@@ -63,8 +78,9 @@ export const waveTextureGenerator: GeneratorDefinition = {
     }
 
     const padY = amp + p.strokeWidth + spacing;
-    const startY = p.seamlessTile ? -spacing * 2 : 80;
-    const endY = p.seamlessTile ? height + spacing * 2 : height - 80;
+    const overlap = Math.ceil(padY / spacing) * spacing;
+    const startY = p.seamlessTile ? -overlap : 80;
+    const endY = p.seamlessTile ? height + overlap : height - 80;
     const marginX = p.seamlessTile ? 0 : 60;
     const drawW = width - marginX * 2;
     const steps = Math.max(80, freq * 36);
@@ -84,7 +100,7 @@ export const waveTextureGenerator: GeneratorDefinition = {
         const u = s / steps;
         const x = marginX + u * drawW;
         const theta = u * Math.PI * 2 * freq + phase;
-        const y = baseY + Math.sin(theta) * amp;
+        const y = baseY + waveHeight(p.waveShape, theta) * amp;
         cmds.push(`${s === 0 ? 'M' : 'L'} ${fmt(x)} ${fmt(y)}`);
       }
 

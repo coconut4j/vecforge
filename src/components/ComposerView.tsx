@@ -85,7 +85,7 @@ export function createGeneratorLayer(
   artH: number,
   overrides?: Partial<ComposerLayer>
 ): ComposerLayer {
-  const gen = GENERATOR_MAP.get(genId) || GENERATORS[0];
+  const gen = GENERATOR_MAP.get(genId) || GENERATOR_MAP.get('seamlessTile')!;
   const initInteractive = gen.createInitialInteractiveState
     ? gen.createInitialInteractiveState()
     : {};
@@ -1552,7 +1552,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
                     autoFocus
                     value={addFilter}
                     onChange={(e) => setAddFilter(e.target.value)}
-                    placeholder="搜索 44 种矢量生成器..."
+                    placeholder={`搜索 ${GENERATORS.length} 种矢量生成器...`}
                     className="w-full px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-indigo-500"
                   />
                 </div>

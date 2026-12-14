@@ -244,3 +244,14 @@ export function createNoise2D(seed: number) {
 
   return { noise, fbm };
 }
+
+export function starPath(cx: number, cy: number, r: number, ir: number, n: number, rotDeg = -90): string {
+  const cmds: string[] = [];
+  for (let i = 0; i < n * 2; i++) {
+    const rad = i % 2 === 0 ? r : ir;
+    const a = (rotDeg + (180 / n) * i) * DEG2RAD;
+    cmds.push(`${i === 0 ? 'M' : 'L'} ${fmt(cx + rad * Math.cos(a))} ${fmt(cy + rad * Math.sin(a))}`);
+  }
+  cmds.push('Z');
+  return cmds.join(' ');
+}

@@ -1,7 +1,9 @@
 import { buildArcLengthSampler, chaikinSmooth, Pt } from '../core/curve';
-import { DEG2RAD, describeArc, fourPointStarPath, lerpColor } from '../core/math';
+import { DEG2RAD, describeArc, fourPointStarPath, lerpColor, starPath } from '../core/math';
 import { SceneBuilder } from '../core/scene';
 import { GeneratorDefinition } from '../core/types';
+
+import { choice, slider } from './designControls';
 
 type TokenKind = 'dash' | 'dot' | 'ring' | 'tick' | 'slash' | 'cross' | 'space';
 
@@ -187,12 +189,17 @@ export const dashLineGenerator: GeneratorDefinition = {
     }
     return {};
   },
-  onRandomize(_nextParams, prevState) {
-    // Preserve custom user-drawn freehand strokes if any, otherwise reset line/poly anchors cleanly
-    if (prevState?.isCustomFreehand && prevState.strokes?.length > 0) {
-      return { interactiveState: prevState };
+  onRandomize(p, prevState, rng, options) {
+    if (options?.lockStructure) return {};
+    const state = { ...prevState };
+    if (!state.polyPoints?.length) state.polyPoints = makeDefaultPolygon();
+    if (!state.strokes?.length) state.strokes = [makeDefaultFreehandCurve()];
+    if (p.carrier === 'line' && p.pendant !== 'none') {
+      if (rng() < 0.5) p.angle = 90;
+      p.lineLength = Math.min(p.lineLength, 980 - 4 * p.pendantRadius);
+      p.strokeWidth = Math.min(p.strokeWidth, Math.max(2, Math.floor(p.pendantRadius / 4)));
     }
-    return { interactiveState: {} };
+    return { params: p, interactiveState: state };
   },
   onCanvasInteract(ev, p, rawState) {
     const state: DashInteractiveState = { ...(rawState || {}) };
@@ -391,6 +398,14 @@ export const dashLineGenerator: GeneratorDefinition = {
       unit: 'px',
       visibleWhen: (p) => p.carrier === 'line' || p.carrier === 'multiLine',
     },
+    { ...choice('shaft', '单线样式', { rhythm: '点划节奏', solid: '实线', outline: '空心线' }),
+      visibleWhen: p => p.carrier === 'line' },
+    { ...choice('pendant', '线尾挂饰', { none: '无', star: '五角星', circle: '圆形' }),
+      visibleWhen: p => p.carrier === 'line' },
+    { ...choice('pendantSide', '挂饰位置', {end:'终点', start:'起点', both:'两端'}),
+      visibleWhen: p => p.carrier === 'line' && !!p.pendant && p.pendant !== 'none' },
+    { ...slider('pendantRadius', '挂饰半径', 5, 80), visibleWhen: p => p.carrier === 'line' && !!p.pendant && p.pendant !== 'none' },
+    { key: 'pendantHollow', label: '空心挂饰', type: 'boolean', visibleWhen: p => p.carrier === 'line' && !!p.pendant && p.pendant !== 'none' },
     {
       key: 'angle',
       label: '拉线角度',
@@ -517,6 +532,11 @@ export const dashLineGenerator: GeneratorDefinition = {
     },
   ],
   defaultParams: {
+    shaft: 'rhythm',
+    pendant: 'none',
+    pendantSide: 'end',
+    pendantRadius: 35,
+    pendantHollow: false,
     pattern: '· - - · --',
     carrier: 'line',
     smoothLevel: 2,
@@ -546,6 +566,8 @@ export const dashLineGenerator: GeneratorDefinition = {
     colorEnd: '#38bdf8',
   },
   presets: [
+    { name: '垂线金星挂饰', params: { angle: 90, lineLength: 620, shaft: 'solid', pendant: 'star',
+      strokeWidth: 3, colorMode: 'solid', color: '#edbc67' }, interactiveState: {} },
     {
       name: '点划节奏 · - - · --',
       params: {
@@ -909,14 +931,38 @@ export const dashLineGenerator: GeneratorDefinition = {
       }
     } else if (p.carrier === 'line') {
       const [x1, y1, x2, y2] = resolveLineEndpoints(p, state);
-      emitAlongPolyline(
-        [
-          [x1, y1],
-          [x2, y2],
-        ],
-        false,
-        0
-      );
+      const dx = x2 - x1, dy = y2 - y1;
+      const length = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx) / DEG2RAD;
+      if (p.shaft === 'solid' || p.shaft === 'outline') {
+        const color = p.colorMode === 'gradient' && length > 0
+          ? scene.addLinearGradient('shaft', x1, y1, p.shaft === 'outline' ? x1 + length : x2, p.shaft === 'outline' ? y1 : y2, [{ offset: 0, color: p.color }, { offset: 1, color: p.colorEnd }])
+          : p.color;
+        if (p.shaft === 'outline') {
+          scene.rect(x1, y1 - sw / 2, length, sw, p.lineCap === 'round' ? Math.min(length, sw) / 2 : 0, {
+            stroke: color, strokeWidth: sw * 0.22,
+            transform: { rotateDeg: angle, rotateCx: x1, rotateCy: y1 },
+          });
+        } else {
+          scene.line(x1, y1, x2, y2, { stroke: color, strokeWidth: sw, lineCap: p.lineCap });
+        }
+      } else {
+        emitAlongPolyline([[x1, y1], [x2, y2]]);
+      }
+      if (length > 0 && (p.pendant === 'star' || p.pendant === 'circle')) {
+        const r = p.pendantRadius ?? 35;
+        const drawPendant = (x: number, y: number, direction: number) => {
+          const cx = x + direction * dx / length * r;
+          const cy = y + direction * dy / length * r;
+          const useStart = p.colorMode === 'solid' || (p.colorMode === 'gradient' && direction < 0);
+          const color = useStart ? p.color : p.colorEnd;
+          const style = p.pendantHollow ? { stroke: color, strokeWidth: r * 0.1 } : { fill: color };
+          if (p.pendant === 'circle') scene.circle(cx, cy, r, style);
+          else scene.path(starPath(cx, cy, r, r * 0.42, 5, direction > 0 ? angle - 180 : angle), style);
+        };
+        if (p.pendantSide !== 'start') drawPendant(x2, y2, 1);
+        if (p.pendantSide === 'start' || p.pendantSide === 'both') drawPendant(x1, y1, -1);
+      }
 
       if (p.showHandles) {
         for (const [hx, hy] of [

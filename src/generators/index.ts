@@ -55,7 +55,11 @@ import { y2kRingGenerator } from './y2kRing';
 /**
  * Pure Frontend Parametric & Interactive Vector Asset Generators
  */
+const frequent = [halftoneGenerator, dashLineGenerator, pixelIconGenerator, dotMatrixGenerator, fakeCodeGenerator];
+const frequentIds = new Set(frequent.map(generator => generator.id));
+
 export const GENERATORS: GeneratorDefinition[] = [
+  ...frequent,
   seamlessTile,
   foldStencil,
   overprint,
@@ -64,6 +68,7 @@ export const GENERATORS: GeneratorDefinition[] = [
   polyShardGenerator,
   focusBurstGenerator,
   popStarClusterGenerator,
+  pathOrnaments,
   popTypographyGenerator,
   comicFrameGenerator,
   racingPlateGenerator,
@@ -87,16 +92,12 @@ export const GENERATORS: GeneratorDefinition[] = [
   slicedShapeGenerator,
   bauhausGridGenerator,
   freeDrawGenerator,
-  dashLineGenerator,
-  pixelIconGenerator,
   concentricCircleGenerator,
-  halftoneGenerator,
   hudLinesGenerator,
   scaleCircleGenerator,
   barcodeGenerator,
   waveTextureGenerator,
   linePatternGenerator,
-  dotMatrixGenerator,
   polygonGridGenerator,
   contourGenerator,
   normalShapeGenerator,
@@ -106,9 +107,12 @@ export const GENERATORS: GeneratorDefinition[] = [
   raysGenerator,
   y2kRingGenerator,
   ringArrayGenerator,
-  fakeCodeGenerator,
 ];
 
 export const GENERATOR_MAP = new Map<string, GeneratorDefinition>(
-  [...GENERATORS, pathOrnaments].map((g) => [g.id, g])
+  GENERATORS.map((g) => [g.id, g])
 );
+
+export function displayCategory(generator: GeneratorDefinition) {
+  return frequentIds.has(generator.id) ? 'frequent' : generator.category;
+}

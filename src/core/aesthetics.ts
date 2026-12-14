@@ -456,6 +456,7 @@ function resolveColorForParam(
 }
 
 const RHYTHM_POOL = [
+  '·', 'o', '-', '· o', 'o -- · --',
   '· - - · --',
   '- --',
   '· · ---',
@@ -606,6 +607,19 @@ export function randomizeGeneratorState(
   const lockColors = Boolean(options?.lockColors);
   const lockStructure = Boolean(options?.lockStructure);
 
+  // Independent secondary choices prevent equal-length menus cycling in lockstep.
+  const menus = generator.params.filter(def =>
+    (def.type === 'select' || def.type === 'segmented') && !def.skipRandomize &&
+    (!def.visibleWhen || def.visibleWhen(currentParams)) &&
+    !(lockColors && isColorRelatedParam(def)) && !(lockStructure && isStructureRelatedParam(def))
+  );
+  const anchor = menus[Math.floor(rng() * menus.length)];
+  // Borrow a preset's proportions on some draws while varying its shapes and details.
+  const presets = generator.presets ?? [];
+  const proportions = presets.length && rng() < 0.35
+    ? presets[Math.floor(rng() * presets.length)].params
+    : undefined;
+
   let colorOrderIdx = 0;
   let assignedPrimaryColor: string | undefined;
 
@@ -615,7 +629,14 @@ export function randomizeGeneratorState(
     if (lockStructure && isStructureRelatedParam(def)) continue;
 
     if (def.type === 'slider') {
-      next[def.key] = sampleAestheticSlider(def, rng);
+      const base = proportions?.[def.key] ?? generator.defaultParams[def.key];
+      if (proportions && typeof base === 'number' && rng() < 0.72) {
+        const drift = (rng() - 0.5) * 0.2 * (def.max - def.min);
+        const steps = Math.round((base + drift - def.min) / def.step);
+        next[def.key] = Number(clamp(def.min + steps * def.step, def.min, def.max).toFixed(4));
+      } else {
+        next[def.key] = sampleAestheticSlider(def, rng);
+      }
     } else if (def.type === 'segmented' || def.type === 'select') {
       const validOpts = def.options.filter((o) => {
         if (!hasUploadedImage && (o.value === 'image' || o.value === 'upload')) return false;
@@ -631,6 +652,8 @@ export function randomizeGeneratorState(
       // If this is a 'palette' selector that supports 'custom', give 'custom' a 50% chance to unlock infinite color wheel palettes!
       if (def.key === 'palette' && candidates.includes('custom') && rng() < 0.52) {
         next[def.key] = 'custom';
+      } else if (def !== anchor || (candidates.length > 2 && rng() < 0.3)) {
+        next[def.key] = candidates[Math.floor(rng() * candidates.length)];
       } else {
         next[def.key] = pickNonRepeating(
           `${generator.id}:${def.key}`,
@@ -764,6 +787,14 @@ export function randomizeGeneratorState(
     }
   }
 
+  // Custom generator hooks and coupled constraints can also modify locked fields.
+  if (lockStructure || lockColors) {
+    for (const def of generator.params) {
+      if (isColorRelatedParam(def) ? lockColors : lockStructure) {
+        next[def.key] = currentParams[def.key];
+      }
+    }
+  }
   return {
     params: next,
     interactiveState: nextInteractive,

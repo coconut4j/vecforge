@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ScanLine, Search, Layers, ArrowUpRight } from 'lucide-react';
 import { GeneratorDefinition } from '../core/types';
 
+import { displayCategory } from '../generators';
+
 interface GalleryViewProps {
   generators: GeneratorDefinition[];
   composerCount: number;
@@ -12,6 +14,7 @@ interface GalleryViewProps {
 
 export const CATEGORIES = [
   { id: 'all', label: '全部素材' },
+  { id: 'frequent', label: '常用' },
   { id: 'geometric', label: '几何与曲线' },
   { id: 'tech', label: '机能与 Y2K' },
   { id: 'interactive', label: '采样与交互' },
@@ -70,14 +73,16 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
   const filtered = useMemo(() => {
     return generators.filter((g) => {
-      if (category !== 'all' && g.category !== category) return false;
+      if (category === 'frequent' && displayCategory(g) !== 'frequent') return false;
+      if (category !== 'all' && category !== 'frequent' && g.category !== category) return false;
       if (!query.trim()) return true;
       const q = query.trim().toLowerCase();
       return (
         g.id.toLowerCase().includes(q) ||
         g.name.toLowerCase().includes(q) ||
         g.enName.toLowerCase().includes(q) ||
-        g.description.toLowerCase().includes(q)
+        g.description.toLowerCase().includes(q) ||
+        g.presets?.some(preset => preset.name.toLowerCase().includes(q))
       );
     });
   }, [generators, category, query]);
@@ -108,7 +113,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             className={`text-xs px-3 py-2 rounded-lg ${category === cat.id ? 'bg-zinc-100 text-zinc-950' : 'bg-zinc-900 text-zinc-400 hover:text-white'}`}>{cat.label}</button>)}
         </nav>
         {CATEGORIES.slice(1).map(cat => {
-          const items = filtered.filter(g => g.category === cat.id);
+          const items = category === 'all'
+            ? filtered.filter(g => displayCategory(g) === cat.id)
+            : category === cat.id ? filtered : [];
           if (!items.length) return null;
           return <section key={cat.id} className="mt-7">
             <h3 className="font-semibold mb-3">{cat.label} <span className="text-xs font-normal text-zinc-500">{items.length}</span></h3>

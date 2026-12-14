@@ -1,4 +1,5 @@
 import { createRng, DEG2RAD, fourPointStarPath, lerpColor, regularPolygonPath } from '../core/math';
+import { choice, slider } from './designControls';
 import { SceneBuilder } from '../core/scene';
 import { GeneratorDefinition } from '../core/types';
 
@@ -23,6 +24,9 @@ export const ringArrayGenerator: GeneratorDefinition = {
         { label: '菱形', value: 'diamond' },
       ],
     },
+    choice('rhythm', '排列节奏', {uniform:'单环', alternate:'大小交替', zigzag:'内外交错', double:'双环'}),
+    { ...slider('ringGap','内外间距',8,120), visibleWhen:p => p.rhythm === 'zigzag' || p.rhythm === 'double' },
+    { ...slider('secondarySize','副图形大小 (%)',20,100), visibleWhen:p => !!p.rhythm && p.rhythm !== 'uniform' },
     { key: 'count', label: '排列数量', type: 'slider', min: 3, max: 64, step: 1 },
     { key: 'radius', label: '环形半径', type: 'slider', min: 60, max: 400, step: 2 },
     { key: 'itemSize', label: '图形大小', type: 'slider', min: 8, max: 110, step: 1 },
@@ -74,6 +78,7 @@ export const ringArrayGenerator: GeneratorDefinition = {
     },
   ],
   defaultParams: {
+    rhythm: 'uniform', ringGap: 54, secondarySize: 55,
     shape: 'star4',
     count: 16,
     radius: 300,
@@ -91,9 +96,22 @@ export const ringArrayGenerator: GeneratorDefinition = {
   },
   presets: [
     { name: '星芒王冠环', params: { shape: 'star4', count: 16, radius: 300, itemSize: 42, sweepAngle: 360, sizeDecay: 0, rotMode: 'outward' } },
+    { name: '双环星冠', params: { rhythm: 'double', ringGap: 62, shape: 'star4', count: 24, secondarySize: 48 } },
     { name: '彗星拖尾圆阵', params: { shape: 'circle', count: 24, radius: 310, itemSize: 38, sweepAngle: 300, sizeDecay: 80, colorMode: 'gradient', color: '#38bdf8', colorEnd: '#a855f7' } },
     { name: '切线胶囊齿轮', params: { shape: 'capsule', count: 28, radius: 300, itemSize: 46, sweepAngle: 360, rotMode: 'outward', sizeDecay: 0 } },
   ],
+  onRandomize(p, _state, rng, options) {
+    if (options?.lockStructure) return {};
+    if (rng() < 0.5) p.sweepAngle = 360;
+    if (p.sweepAngle === 360 && ['alternate','zigzag'].includes(p.rhythm)) p.count += p.count % 2;
+    if (p.rhythm === 'double' || p.rhythm === 'zigzag') {
+      p.ringGap = Math.min(p.ringGap, p.radius - 32);
+      p.radiusJitter = Math.min(p.radiusJitter, Math.floor(p.ringGap / 4));
+    }
+    const pitch = p.radius * p.sweepAngle * DEG2RAD / p.count;
+    p.itemSize = Math.max(8, Math.min(p.itemSize, Math.round(pitch * 0.9)));
+    return { params:p };
+  },
   buildScene(p) {
     const scene = new SceneBuilder(1000, 1000);
     const cx = 500;
@@ -102,15 +120,20 @@ export const ringArrayGenerator: GeneratorDefinition = {
     const rng = createRng(p.seed || 42);
     const full = p.sweepAngle >= 359.9;
 
-    for (let i = 0; i < n; i++) {
+    const total = p.rhythm === 'double' ? n * 2 : n;
+    for (let index = 0; index < total; index++) {
+      const i = index % n;
+      const inner = index >= n || (p.rhythm === 'zigzag' && i % 2 === 1);
+      const secondary = inner || (p.rhythm === 'alternate' && i % 2 === 1);
       const t = full ? i / n : i / Math.max(1, n - 1);
       const deg = p.startAngle + t * p.sweepAngle;
       const rad = deg * DEG2RAD;
-      const r = p.radius + (p.radiusJitter > 0 ? (rng() - 0.5) * 2 * p.radiusJitter : 0);
+      const r = (inner ? Math.max(4, p.radius - (p.ringGap ?? 54)) : p.radius) + (p.radiusJitter > 0 ? (rng() - 0.5) * 2 * p.radiusJitter : 0);
       const px = cx + r * Math.cos(rad);
       const py = cy + r * Math.sin(rad);
 
-      const sz = Math.max(2, p.itemSize * (1 - (p.sizeDecay / 100) * t));
+      const scale = secondary ? (p.secondarySize ?? 55) / 100 : 1;
+      const sz = Math.max(2, p.itemSize * scale * (1 - (p.sizeDecay / 100) * t));
       const fill = p.colorMode === 'gradient' ? lerpColor(p.color, p.colorEnd, t) : p.color;
 
       let rot = 0;

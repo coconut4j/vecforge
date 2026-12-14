@@ -1,11 +1,11 @@
 import { sampleImageAt } from '../core/exporter';
-import { clamp, DEG2RAD, fourPointStarPath, lerp, lerpColor } from '../core/math';
+import { clamp, createRng, DEG2RAD, fourPointStarPath, lerp, lerpColor } from '../core/math';
 import { SceneBuilder } from '../core/scene';
 import { GeneratorDefinition } from '../core/types';
 
 export const halftoneGenerator: GeneratorDefinition = {
   id: 'halftone',
-  name: '半调',
+  name: '波普半调',
   enName: 'halftone',
   category: 'interactive',
   categoryLabel: '采样与交互',
@@ -18,9 +18,16 @@ export const halftoneGenerator: GeneratorDefinition = {
       options: [
         { label: '中心放射', value: 'radial' },
         { label: '单向渐变', value: 'linear' },
+        { label: '角落随机', value: 'scatter' },
         { label: '图片采样', value: 'image' },
       ],
     },
+    { key: 'origin', label: '密集区域', type: 'segmented', visibleWhen: p => p.gradType === 'scatter',
+      options: [{label:'左上',value:'tl'},{label:'右上',value:'tr'},{label:'左下',value:'bl'},{label:'右下',value:'br'},
+        {label:'对角',value:'diagonal'},{label:'四角',value:'corners'}] },
+    { key: 'scatterSeed', label: '散点种子', type: 'seed', visibleWhen: p => p.gradType === 'scatter' },
+    { key: 'scatterFloor', label: '稀疏区保留密度 (%)', type: 'slider', min: 2, max: 50, step: 1,
+      visibleWhen: p => p.gradType === 'scatter' },
     {
       key: 'maskImage',
       label: '上传采样图片',
@@ -101,6 +108,9 @@ export const halftoneGenerator: GeneratorDefinition = {
     },
   ],
   defaultParams: {
+    origin: 'tl',
+    scatterSeed: 2026,
+    scatterFloor: 8,
     gradType: 'radial',
     angle: 45,
     layout: 'honeycomb',
@@ -116,10 +126,19 @@ export const halftoneGenerator: GeneratorDefinition = {
     colorEnd: '#6366f1',
   },
   presets: [
+    { name: '角落星屑 · 随机波普', params: { gradType: 'scatter', spacing: 44, maxRadius: 19, minRadius: 3, dotShape: 'star', clipShape: 'all', color: '#edb35f' } },
     { name: '中心放射蜂窝半调', params: { gradType: 'radial', layout: 'honeycomb', curve: 'linear', spacing: 26, maxRadius: 11.5, minRadius: 1, dotShape: 'circle', clipShape: 'circle' } },
     { name: '斜向波普印刷网点', params: { gradType: 'linear', angle: 35, layout: 'grid', curve: 'linear', spacing: 24, maxRadius: 11, minRadius: 0.5, dotShape: 'circle', clipShape: 'all' } },
     { name: '涟漪同心波点阵', params: { gradType: 'radial', layout: 'honeycomb', curve: 'sine', spacing: 22, maxRadius: 9.5, minRadius: 1.5, dotShape: 'diamond', clipShape: 'circle' } },
   ],
+  onRandomize(p, _state, rng, options) {
+    if (options?.lockStructure || p.gradType !== 'scatter') return {};
+    p.clipShape = 'all';
+    p.minRadius = Math.min(p.minRadius, 4);
+    p.maxRadius = Math.min(p.maxRadius, Math.round(p.spacing * 0.55));
+    p.scatterFloor = 3 + Math.floor(rng() * 20);
+    return { params: p };
+  },
   buildScene(p, ctx) {
     const scene = new SceneBuilder(1000, 1000);
     const cx = 500;
@@ -133,10 +152,15 @@ export const halftoneGenerator: GeneratorDefinition = {
     const sinA = Math.sin(rad);
     const img = p.gradType === 'image' ? ctx.images.maskImage : undefined;
 
+    const scatter = p.gradType === 'scatter';
+    const rng = createRng(p.scatterSeed ?? 2026);
+    const centerRow = Math.round((cy - margin) / stepY);
     let rowIdx = 0;
-    for (let y = margin; y <= 1000 - margin + 0.1; y += stepY, rowIdx++) {
+    for (let gridY = margin; gridY <= 1000 - margin + 0.1; gridY += stepY, rowIdx++) {
       const xOffset = p.layout === 'honeycomb' && rowIdx % 2 === 1 ? stepX * 0.5 : 0;
-      for (let x = margin + xOffset; x <= 1000 - margin + 0.1; x += stepX) {
+      for (let gridX = margin + xOffset; gridX <= 1000 - margin + 0.1; gridX += stepX) {
+        const x = gridX + (scatter ? (rng() - 0.5) * stepX * 0.7 : 0);
+        const y = gridY + (scatter ? (rng() - 0.5) * stepY * 0.7 : 0);
         const dx = x - cx;
         const dy = y - cy;
         if (p.clipShape === 'circle' && Math.hypot(dx, dy) > 420) continue;
@@ -147,7 +171,20 @@ export const halftoneGenerator: GeneratorDefinition = {
         }
 
         let val = 0.5;
-        if (p.gradType === 'radial') {
+        if (scatter) {
+          const u = (x - margin) / span;
+          const v = (y - margin) / span;
+          let distance = Math.hypot(u, v);
+          if (p.origin === 'tr') distance = Math.hypot(1-u, v);
+          if (p.origin === 'bl') distance = Math.hypot(u, 1-v);
+          if (p.origin === 'br') distance = Math.hypot(1-u, 1-v);
+          if (p.origin === 'diagonal') distance = Math.min(distance, Math.hypot(1-u, 1-v));
+          if (p.origin === 'corners') distance = Math.hypot(Math.min(u, 1-u), Math.min(v, 1-v));
+          const density = Math.pow(clamp(1 - distance, 0, 1), 1.8);
+          const centerCell = rowIdx === centerRow && Math.abs(gridX - cx) <= stepX / 2;
+          if (rng() > lerp((p.scatterFloor ?? 8) / 100, 1, density) && !centerCell) continue;
+          val = (0.3 + density * 0.7) * (0.2 + rng() * 0.8);
+        } else if (p.gradType === 'radial') {
           val = 1 - clamp(Math.hypot(dx, dy) / 420, 0, 1);
         } else if (p.gradType === 'linear') {
           const proj = (dx * cosA + dy * sinA) / 420;
