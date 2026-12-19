@@ -1,16 +1,20 @@
 import { SceneBuilder } from './scene';
 import { SampledImageData } from './types';
 
-export function downloadSvgFile(svgContent: string, filename: string) {
-  const blob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
+export function downloadBlobFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename.endsWith('.svg') ? filename : `${filename}.svg`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadSvgFile(svgContent: string, filename: string) {
+  const blob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
+  downloadBlobFile(blob, filename.endsWith('.svg') ? filename : `${filename}.svg`);
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {

@@ -28,7 +28,7 @@ import { GENERATORS, GENERATOR_MAP } from '../generators';
 import { GeneratorDefinition, ParamDef, SampledImageData } from '../core/types';
 import { SceneBuilder, SceneFadeMode } from '../core/scene';
 import { randomizeGeneratorState, synthesizeAestheticScheme } from '../core/aesthetics';
-import { copyTextToClipboard, downloadSvgFile } from '../core/exporter';
+import { copyTextToClipboard, downloadSvgFile, loadAndSampleImage } from '../core/exporter';
 import { clamp, DEG2RAD, fmt } from '../core/math';
 import { CanvasTheme } from './ParamSidebar';
 
@@ -1231,32 +1231,48 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
           </div>
         );
       case 'segmented':
-        return (
-          <div key={def.key} className="space-y-1">
-            <div className="text-[11px] text-zinc-300">{def.label}</div>
-            <div
-              className="grid gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800"
-              style={{
-                gridTemplateColumns: `repeat(${Math.min(4, def.options.length)}, minmax(0, 1fr))`,
-              }}
-            >
-              {def.options.map((opt) => (
-                <button
-                  key={String(opt.value)}
-                  type="button"
-                  onClick={() => setParam(def.key, opt.value)}
-                  className={`py-1 px-1.5 rounded text-[10px] font-medium truncate cursor-pointer ${
-                    val === opt.value
-                      ? 'bg-indigo-500 text-white'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+        {
+          const hasPreviews = def.options.some((opt) => Boolean(opt.previewPath));
+          return (
+            <div key={def.key} className="space-y-1">
+              <div className="text-[11px] text-zinc-300">{def.label}</div>
+              <div
+                className="grid gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800"
+                style={{
+                  gridTemplateColumns: `repeat(${Math.min(4, def.options.length)}, minmax(0, 1fr))`,
+                }}
+              >
+                {def.options.map((opt) => (
+                  <button
+                    key={String(opt.value)}
+                    type="button"
+                    title={opt.label}
+                    onClick={() => setParam(def.key, opt.value)}
+                    className={`${
+                      hasPreviews
+                        ? 'py-1.5 px-1 flex flex-col items-center justify-center gap-0.5'
+                        : 'py-1 px-1.5'
+                    } rounded text-[10px] font-medium truncate cursor-pointer min-w-0 ${
+                      val === opt.value
+                        ? 'bg-indigo-500 text-white'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {hasPreviews && opt.previewPath && (
+                      <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+                        <path d={opt.previewPath} fill="currentColor" />
+                      </svg>
+                    )}
+                    <span className="block truncate max-w-full leading-none">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+              {def.description && (
+                <p className="text-[10px] leading-relaxed text-zinc-500">{def.description}</p>
+              )}
             </div>
-          </div>
-        );
+          );
+        }
       case 'select':
         return (
           <div key={def.key} className="space-y-1">
@@ -1272,6 +1288,9 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
                 </option>
               ))}
             </select>
+            {def.description && (
+              <p className="text-[10px] leading-relaxed text-zinc-500">{def.description}</p>
+            )}
           </div>
         );
       case 'boolean':
@@ -1339,6 +1358,92 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
             </button>
           </div>
         );
+      case 'image': {
+        const imgData = layer.images?.[def.key];
+        const setImage = (next: SampledImageData | undefined) => {
+          updateLayer(layer.id, {
+            images: { ...(layer.images || {}), [def.key]: next },
+          });
+        };
+        return (
+          <div
+            key={def.key}
+            className="space-y-1.5 p-2 rounded-lg bg-zinc-950/70 border border-zinc-800"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-zinc-300">{def.label}</span>
+              {imgData && (
+                <button
+                  type="button"
+                  onClick={() => setImage(undefined)}
+                  className="text-[10px] text-rose-400 hover:text-rose-300 flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  移除
+                </button>
+              )}
+            </div>
+            {imgData ? (
+              <div className="flex items-center gap-2">
+                <img
+                  src={imgData.url}
+                  alt={imgData.name}
+                  className="w-10 h-10 rounded-md object-cover border border-zinc-700 bg-zinc-900"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] text-zinc-200 truncate">{imgData.name}</div>
+                  <div className="text-[10px] text-zinc-500">已载入，可重新选择</div>
+                </div>
+                <label className="text-[10px] text-indigo-300 hover:text-indigo-200 cursor-pointer shrink-0">
+                  更换
+                  <input
+                    type="file"
+                    accept={def.accept || 'image/*'}
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        const sampled = await loadAndSampleImage(file, def.sampleResolution ?? 192);
+                        setImage(sampled);
+                        onToast(`已加载图片：${file.name}`);
+                      } catch {
+                        onToast('无法读取该图片，请重试');
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+            ) : (
+              <label className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-md border border-dashed border-zinc-700 hover:border-indigo-500 text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors">
+                <Upload className="w-3.5 h-3.5" />
+                <span>点击上传本地图片</span>
+                <input
+                  type="file"
+                  accept={def.accept || 'image/*'}
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    try {
+                      const sampled = await loadAndSampleImage(file, def.sampleResolution ?? 192);
+                      setImage(sampled);
+                      onToast(`已加载图片：${file.name}`);
+                    } catch {
+                      onToast('无法读取该图片，请重试');
+                    }
+                  }}
+                />
+              </label>
+            )}
+            {def.description && (
+              <p className="text-[10px] leading-relaxed text-zinc-500">{def.description}</p>
+            )}
+          </div>
+        );
+      }
       default:
         return null;
     }

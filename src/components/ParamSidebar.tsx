@@ -68,11 +68,15 @@ export const ParamSidebar: React.FC<ParamSidebarProps> = ({
     def.visibleWhen ? def.visibleWhen(params) : true
   );
 
-  const handleFileChange = async (key: string, e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (
+    key: string,
+    e: React.ChangeEvent<HTMLInputElement>,
+    sampleResolution?: number
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const sampled = await loadAndSampleImage(file);
+      const sampled = await loadAndSampleImage(file, sampleResolution ?? 192);
       onUploadImage(key, sampled);
       onToast(`已加载采样图：${file.name}`);
     } catch {
@@ -126,34 +130,51 @@ export const ParamSidebar: React.FC<ParamSidebarProps> = ({
         );
 
       case 'segmented':
-        return (
-          <div key={def.key} className="space-y-1.5">
-            <div className="text-xs text-zinc-300 font-medium">{def.label}</div>
-            <div
-              className="grid gap-1 p-1 rounded-lg bg-zinc-950/90 border border-zinc-800/90"
-              style={{
-                gridTemplateColumns: `repeat(${Math.min(4, def.options.length)}, minmax(0, 1fr))`,
-              }}
-            >
-              {def.options.map((opt) => {
-                const active = val === opt.value;
-                return (
-                  <button
-                    key={String(opt.value)}
-                    onClick={() => onChangeParam(def.key, opt.value)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer truncate ${
-                      active
-                        ? 'bg-indigo-500 text-white shadow-sm'
-                        : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+        {
+          const hasPreviews = def.options.some((opt) => Boolean(opt.previewPath));
+          return (
+            <div key={def.key} className="space-y-1.5">
+              <div className="text-xs text-zinc-300 font-medium">{def.label}</div>
+              <div
+                className="grid gap-1 p-1 rounded-lg bg-zinc-950/90 border border-zinc-800/90"
+                style={{
+                  gridTemplateColumns: `repeat(${Math.min(4, def.options.length)}, minmax(0, 1fr))`,
+                }}
+              >
+                {def.options.map((opt) => {
+                  const active = val === opt.value;
+                  return (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      title={opt.label}
+                      onClick={() => onChangeParam(def.key, opt.value)}
+                      className={`${
+                        hasPreviews
+                          ? 'py-1.5 px-1 flex flex-col items-center justify-center gap-1'
+                          : 'px-2 py-1'
+                      } rounded-md text-[11px] font-medium transition-all cursor-pointer min-w-0 ${
+                        active
+                          ? 'bg-indigo-500 text-white shadow-sm'
+                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+                      }`}
+                    >
+                      {hasPreviews && opt.previewPath && (
+                        <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+                          <path d={opt.previewPath} fill="currentColor" />
+                        </svg>
+                      )}
+                      <span className="block truncate max-w-full leading-none">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {def.description && (
+                <p className="text-[11px] leading-relaxed text-zinc-500">{def.description}</p>
+              )}
             </div>
-          </div>
-        );
+          );
+        }
 
       case 'select':
         return (
@@ -170,6 +191,9 @@ export const ParamSidebar: React.FC<ParamSidebarProps> = ({
                 </option>
               ))}
             </select>
+            {def.description && (
+              <p className="text-[11px] leading-relaxed text-zinc-500">{def.description}</p>
+            )}
           </div>
         );
 
@@ -327,10 +351,13 @@ export const ParamSidebar: React.FC<ParamSidebarProps> = ({
                 <input
                   type="file"
                   accept={def.accept || 'image/*'}
-                  onChange={(e) => handleFileChange(def.key, e)}
+                  onChange={(e) => handleFileChange(def.key, e, def.sampleResolution)}
                   className="hidden"
                 />
               </label>
+            )}
+            {def.description && (
+              <p className="text-[11px] leading-relaxed text-zinc-500">{def.description}</p>
             )}
           </div>
         );

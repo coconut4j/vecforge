@@ -1,7 +1,15 @@
 import { sampleImageAt } from '../core/exporter';
 import { clamp, createRng, DEG2RAD, fourPointStarPath, lerp, lerpColor } from '../core/math';
 import { SceneBuilder } from '../core/scene';
+import { getSilhouetteLoops, silhouetteLoopsToPath, SilhouetteMode } from '../core/silhouette';
 import { GeneratorDefinition } from '../core/types';
+import {
+  buildPresetSilhouettePath,
+  HALFTONE_CLIP_PREVIEWS,
+  HalftoneClipPreset,
+} from './halftoneShapes';
+
+const SILHOUETTE_CLIPS = new Set<string>(['star5', 'heart', 'bolt', 'flower', 'hexagon', 'diamond', 'image']);
 
 export const halftoneGenerator: GeneratorDefinition = {
   id: 'halftone',
@@ -9,7 +17,7 @@ export const halftoneGenerator: GeneratorDefinition = {
   enName: 'halftone',
   category: 'interactive',
   categoryLabel: '采样与交互',
-  description: '波普网点半调渐变与拼豆图纸生成器，支持标准/蜂窝排布、自定义波点形状及上传图片亮度采样',
+  description: '波普网点半调生成器：支持整体裁剪成五角星、爱心、闪电等大轮廓或上传自定义剪影，也可按图片明暗生成网点',
   params: [
     {
       key: 'gradType',
@@ -82,13 +90,77 @@ export const halftoneGenerator: GeneratorDefinition = {
     },
     {
       key: 'clipShape',
-      label: '整体轮廓范围',
+      label: '整体外轮廓（所有网点合成的大形状）',
       type: 'segmented',
+      description:
+        '这里是半调成品的外形，不是单个网点。选五角星等大轮廓后，网点会被矢量裁剪到轮廓边缘；单个网点的样式仍由「波点形状」控制。',
       options: [
-        { label: '圆形', value: 'circle' },
-        { label: '全画布', value: 'all' },
-        { label: '圆角框', value: 'rounded' },
+        { label: '圆形', value: 'circle', previewPath: HALFTONE_CLIP_PREVIEWS.circle },
+        { label: '全画布', value: 'all', previewPath: HALFTONE_CLIP_PREVIEWS.all },
+        { label: '圆角框', value: 'rounded', previewPath: HALFTONE_CLIP_PREVIEWS.rounded },
+        { label: '五角星', value: 'star5', previewPath: HALFTONE_CLIP_PREVIEWS.star5 },
+        { label: '爱心', value: 'heart', previewPath: HALFTONE_CLIP_PREVIEWS.heart },
+        { label: '闪电', value: 'bolt', previewPath: HALFTONE_CLIP_PREVIEWS.bolt },
+        { label: '花朵', value: 'flower', previewPath: HALFTONE_CLIP_PREVIEWS.flower },
+        { label: '六边形', value: 'hexagon', previewPath: HALFTONE_CLIP_PREVIEWS.hexagon },
+        { label: '菱形', value: 'diamond', previewPath: HALFTONE_CLIP_PREVIEWS.diamond },
+        { label: '上传剪影', value: 'image', previewPath: HALFTONE_CLIP_PREVIEWS.image },
       ],
+    },
+    {
+      key: 'clipScale',
+      label: '整体轮廓大小 (%)',
+      type: 'slider',
+      min: 40,
+      max: 100,
+      step: 1,
+      visibleWhen: (p) => SILHOUETTE_CLIPS.has(p.clipShape),
+    },
+    {
+      key: 'starInner',
+      label: '五角星内径比例',
+      type: 'slider',
+      min: 0.25,
+      max: 0.75,
+      step: 0.01,
+      visibleWhen: (p) => p.clipShape === 'star5',
+    },
+    {
+      key: 'clipImage',
+      label: '上传轮廓剪影图片',
+      type: 'image',
+      accept: 'image/png,image/jpeg,image/webp,image/svg+xml',
+      sampleResolution: 384,
+      description:
+        '推荐透明底 PNG 或纯色底的剪影图标。提取出的轮廓会等比缩放、居中并填充网点，边界自动裁齐。',
+      visibleWhen: (p) => p.clipShape === 'image',
+    },
+    {
+      key: 'clipMode',
+      label: '剪影提取方式',
+      type: 'segmented',
+      visibleWhen: (p) => p.clipShape === 'image',
+      options: [
+        { label: '自动识别', value: 'auto' },
+        { label: '亮部为图形', value: 'bright' },
+        { label: '暗部为图形', value: 'dark' },
+      ],
+    },
+    {
+      key: 'clipThreshold',
+      label: '明暗阈值',
+      type: 'slider',
+      min: 0.05,
+      max: 0.95,
+      step: 0.01,
+      visibleWhen: (p) =>
+        p.clipShape === 'image' && (p.clipMode ?? 'auto') !== 'auto',
+    },
+    {
+      key: 'clipInvert',
+      label: '反转剪影内外',
+      type: 'boolean',
+      visibleWhen: (p) => p.clipShape === 'image',
     },
     {
       key: 'colorMode',
@@ -121,11 +193,20 @@ export const halftoneGenerator: GeneratorDefinition = {
     minRadius: 1,
     dotShape: 'circle',
     clipShape: 'circle',
+    clipScale: 100,
+    starInner: 0.45,
+    clipMode: 'auto',
+    clipThreshold: 0.5,
+    clipInvert: false,
     colorMode: 'solid',
     color: '#f4f4f5',
     colorEnd: '#6366f1',
   },
   presets: [
+    { name: '★ 五角星 · 中心放射半调', params: { gradType: 'radial', clipShape: 'star5', clipScale: 100, starInner: 0.45, dotShape: 'circle', layout: 'honeycomb', spacing: 23, maxRadius: 10.5, minRadius: 0.6, color: '#f4f4f5' } },
+    { name: '♥ 爱心 · 斜向波普网点', params: { gradType: 'linear', angle: 35, clipShape: 'heart', clipScale: 100, dotShape: 'circle', layout: 'honeycomb', spacing: 24, maxRadius: 11, minRadius: 0.6, color: '#fb7185' } },
+    { name: 'ϟ 闪电 · 高反差网点', params: { gradType: 'radial', clipShape: 'bolt', clipScale: 100, dotShape: 'circle', layout: 'grid', spacing: 22, maxRadius: 10, minRadius: 0.5, color: '#facc15' } },
+    { name: '✿ 花朵 · 蜂窝半调', params: { gradType: 'radial', clipShape: 'flower', clipScale: 100, dotShape: 'circle', layout: 'honeycomb', spacing: 24, maxRadius: 11, minRadius: 0.6, color: '#f4f4f5' } },
     { name: '角落星屑 · 随机波普', params: { gradType: 'scatter', spacing: 44, maxRadius: 19, minRadius: 3, dotShape: 'star', clipShape: 'all', color: '#edb35f' } },
     { name: '中心放射蜂窝半调', params: { gradType: 'radial', layout: 'honeycomb', curve: 'linear', spacing: 26, maxRadius: 11.5, minRadius: 1, dotShape: 'circle', clipShape: 'circle' } },
     { name: '斜向波普印刷网点', params: { gradType: 'linear', angle: 35, layout: 'grid', curve: 'linear', spacing: 24, maxRadius: 11, minRadius: 0.5, dotShape: 'circle', clipShape: 'all' } },
@@ -151,6 +232,39 @@ export const halftoneGenerator: GeneratorDefinition = {
     const cosA = Math.cos(rad);
     const sinA = Math.sin(rad);
     const img = p.gradType === 'image' ? ctx.images.maskImage : undefined;
+
+    // Large poster silhouettes (star / heart / bolt / custom uploaded shape).
+    // Unlike the legacy circle/rounded modes, these are real vector clip paths:
+    // every grid dot is generated first and any dot crossing the boundary is
+    // cut cleanly in both Canvas and SVG output.
+    const isSilhouetteClip = SILHOUETTE_CLIPS.has(p.clipShape);
+    const clipHalf = Math.max(
+      24,
+      (420 - p.maxRadius * 1.3) * clamp((p.clipScale ?? 100) / 100, 0.2, 1)
+    );
+    let silhouetteClipPath = '';
+    if (p.clipShape === 'image') {
+      const clipImg = ctx.images.clipImage;
+      if (clipImg) {
+        const loops = getSilhouetteLoops(clipImg, {
+          mode: (p.clipMode ?? 'auto') as SilhouetteMode,
+          threshold: p.clipThreshold ?? 0.5,
+          invert: Boolean(p.clipInvert),
+        });
+        // An uploaded image with no foreground simply produces an empty mask.
+        if (loops.length === 0) return scene;
+        silhouetteClipPath = silhouetteLoopsToPath(loops, cx, cy, clipHalf);
+        if (!silhouetteClipPath) return scene;
+      }
+    } else if (isSilhouetteClip) {
+      silhouetteClipPath = buildPresetSilhouettePath(
+        p.clipShape as HalftoneClipPreset,
+        cx,
+        cy,
+        clipHalf,
+        p.starInner ?? 0.45
+      );
+    }
 
     const scatter = p.gradType === 'scatter';
     const rng = createRng(p.scatterSeed ?? 2026);
@@ -237,6 +351,10 @@ export const halftoneGenerator: GeneratorDefinition = {
             break;
         }
       }
+    }
+
+    if (isSilhouetteClip && silhouetteClipPath) {
+      scene.setClipPath(silhouetteClipPath, p.clipShape === 'image' ? 'evenodd' : 'nonzero');
     }
 
     return scene;

@@ -720,6 +720,10 @@ export const App: React.FC = () => {
           <ExportToolbar
             generatorId={activeGenerator.id}
             scene={currentScene}
+            generator={activeGenerator}
+            params={currentParams}
+            images={currentImages}
+            interactiveState={currentInteractiveState}
             zoom={zoom}
             sidebarCollapsed={sidebarCollapsed}
             exportSolidBg={exportSolidBg}

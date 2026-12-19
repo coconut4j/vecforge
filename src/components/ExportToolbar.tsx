@@ -15,14 +15,19 @@ import {
   Palette,
   Shapes,
   Layers,
+  Printer,
 } from 'lucide-react';
 import {
   copyScenePngToClipboard,
   copyTextToClipboard,
+  downloadBlobFile,
   downloadSceneAsPng,
   downloadSvgFile,
+  exportSceneToPngBlob,
 } from '../core/exporter';
 import { SceneBuilder } from '../core/scene';
+import { GeneratorDefinition, SampledImageData } from '../core/types';
+import { createZipBlob, ZipEntry } from '../core/zip';
 
 interface ExportToolbarProps {
   generatorId: string;
@@ -46,6 +51,10 @@ interface ExportToolbarProps {
   isEditingComposerLayer: boolean;
   onSendToComposer: () => void;
   onToast: (msg: string) => void;
+  generator?: GeneratorDefinition;
+  params?: Record<string, any>;
+  images?: Record<string, SampledImageData | undefined>;
+  interactiveState?: Record<string, any>;
 }
 
 export const ExportToolbar: React.FC<ExportToolbarProps> = ({
@@ -70,15 +79,22 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({
   isEditingComposerLayer,
   onSendToComposer,
   onToast,
+  generator,
+  params,
+  images,
+  interactiveState,
 }) => {
   const [svgOpen, setSvgOpen] = useState(false);
   const [pngMenuOpen, setPngMenuOpen] = useState(false);
   const [svgCode, setSvgCode] = useState('');
   const [copiedSvg, setCopiedSvg] = useState(false);
   const [includeBgInExport, setIncludeBgInExport] = useState(false);
+  const [plateMenuOpen, setPlateMenuOpen] = useState(false);
+  const [platePackBusy, setPlatePackBusy] = useState<'svg' | 'png' | null>(null);
 
   const svgPopRef = useRef<HTMLDivElement | null>(null);
   const pngPopRef = useRef<HTMLDivElement | null>(null);
+  const platePopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (svgOpen) {
@@ -93,6 +109,9 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({
       }
       if (pngPopRef.current && !pngPopRef.current.contains(e.target as Node)) {
         setPngMenuOpen(false);
+      }
+      if (platePopRef.current && !platePopRef.current.contains(e.target as Node)) {
+        setPlateMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onClickOutside);
@@ -145,6 +164,88 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({
   };
 
   const svgSizeKb = svgCode ? (new Blob([svgCode]).size / 1024).toFixed(1) : '0.0';
+
+  // ── One-click separation exports for the riso / overprint generator ──────
+  const isOverprintGenerator =
+    generatorId === 'overprint' && Boolean(generator && params && images);
+
+  const buildPlateScene = (plate: 'first' | 'second' | 'both'): SceneBuilder | null => {
+    if (!generator || !params) return null;
+    const sc = generator.buildScene(
+      { ...params, plate },
+      {
+        images: images || {},
+        interactiveState: interactiveState || {},
+        canvasWidth: scene.width,
+        canvasHeight: scene.height,
+      }
+    );
+    if (params._fadeMode && params._fadeMode !== 'none') {
+      sc.applyFade({
+        mode: params._fadeMode,
+        renderStyle: params._fadeRender || 'mask',
+        angle: params._fadeAngle ?? 90,
+        start: params._fadeStart ?? 25,
+        minOpacity: params._fadeMinOpacity ?? 0,
+      });
+    }
+    return sc;
+  };
+
+  const handleDownloadPlateSvg = (plate: 'first' | 'second' | 'both') => {
+    const sc = buildPlateScene(plate);
+    if (!sc) return;
+    const tag = plate === 'first' ? 'plate-A' : plate === 'second' ? 'plate-B' : 'combined';
+    downloadSvgFile(sc.toSvgString(), `vecforge-overprint-${tag}.svg`);
+    onToast(
+      plate === 'first'
+        ? '已导出色版 A（SVG 矢量）'
+        : plate === 'second'
+          ? '已导出色版 B（SVG 矢量）'
+          : '已导出合印预览（SVG 矢量）'
+    );
+    setPlateMenuOpen(false);
+  };
+
+  const handleExportPlatePack = async (kind: 'svg' | 'png') => {
+    if (platePackBusy) return;
+    setPlatePackBusy(kind);
+    try {
+      const stamp = Date.now().toString().slice(-6);
+      const entries: ZipEntry[] = [];
+      const plates: Array<{ plate: 'first' | 'second' | 'both'; tag: string }> = [
+        { plate: 'first', tag: 'plate-A' },
+        { plate: 'second', tag: 'plate-B' },
+        { plate: 'both', tag: 'combined' },
+      ];
+      for (const { plate, tag } of plates) {
+        const sc = buildPlateScene(plate);
+        if (!sc) continue;
+        if (kind === 'svg') {
+          entries.push({ name: `vecforge-overprint-${stamp}-${tag}.svg`, data: sc.toSvgString() });
+        } else {
+          const blob = await exportSceneToPngBlob(sc, 2);
+          if (!blob) throw new Error('PNG export failed');
+          entries.push({
+            name: `vecforge-overprint-${stamp}-${tag}@2x.png`,
+            data: new Uint8Array(await blob.arrayBuffer()),
+          });
+        }
+      }
+      if (entries.length === 0) throw new Error('No plates');
+      downloadBlobFile(createZipBlob(entries), `vecforge-overprint-${stamp}-plates-${kind}.zip`);
+      onToast(
+        kind === 'svg'
+          ? '已打包下载：色版 A、色版 B 与合印预览（SVG）'
+          : '已打包下载：色版 A、色版 B 与合印预览（2× 透明 PNG）'
+      );
+      setPlateMenuOpen(false);
+    } catch {
+      onToast('分版导出失败，请重试');
+    } finally {
+      setPlatePackBusy(null);
+    }
+  };
 
   return (
     <div className="absolute top-3.5 right-4 z-20 flex items-center gap-1.5 flex-wrap justify-end">
@@ -274,6 +375,82 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({
         </span>
       </button>
 
+      {/* Riso / Overprint: one-click plate pack exports (A plate, B plate, combined) */}
+      {isOverprintGenerator && (
+        <div ref={platePopRef} className="relative">
+          <button
+            type="button"
+            aria-expanded={plateMenuOpen}
+            onClick={() => {
+              setPlateMenuOpen((v) => !v);
+              setSvgOpen(false);
+              setPngMenuOpen(false);
+            }}
+            className="h-8 px-2.5 rounded-lg bg-zinc-900/95 hover:bg-zinc-800 border border-fuchsia-500/40 text-xs font-medium text-white flex items-center gap-1.5 backdrop-blur-md shadow-md transition-colors cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 text-fuchsia-400" />
+            <span>分版导出</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${plateMenuOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          {plateMenuOpen && (
+            <div className="absolute right-0 mt-2 w-[318px] rounded-2xl bg-zinc-900/98 border border-zinc-700/90 shadow-2xl backdrop-blur-xl p-3.5 space-y-2.5 z-30">
+              <div>
+                <div className="text-xs font-medium text-zinc-100">双色色版 · 一键打包</div>
+                <p className="text-[11px] leading-relaxed text-zinc-400 mt-1">
+                  三份文件使用同一画板坐标、透明底。下载后把色版 A / B 叠放对齐，即可还原错位叠印效果。
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  disabled={Boolean(platePackBusy)}
+                  onClick={() => void handleExportPlatePack('svg')}
+                  className="w-full px-3 py-2 rounded-lg bg-indigo-500/90 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-wait text-left flex items-center justify-between gap-3 text-xs font-medium text-white transition-colors cursor-pointer"
+                >
+                  <span>{platePackBusy === 'svg' ? '正在打包…' : '下载 SVG 色版包 (.zip)'}</span>
+                  <span className="text-[10px] font-normal text-indigo-100/80 shrink-0">A 版 + B 版 + 合印</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(platePackBusy)}
+                  onClick={() => void handleExportPlatePack('png')}
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-wait text-left flex items-center justify-between gap-3 text-xs font-medium text-zinc-100 transition-colors cursor-pointer"
+                >
+                  <span>{platePackBusy === 'png' ? '正在渲染并打包…' : '下载 PNG 色版包 (.zip)'}</span>
+                  <span className="text-[10px] font-normal text-zinc-400 shrink-0">2× 高清 · 透明底</span>
+                </button>
+              </div>
+
+              <div className="border-t border-zinc-800 pt-2">
+                <div className="text-[10px] text-zinc-500 mb-1.5">或单独下载 SVG 矢量色版</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { plate: 'first', label: '色版 A' },
+                      { plate: 'second', label: '色版 B' },
+                      { plate: 'both', label: '合印预览' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.plate}
+                      type="button"
+                      onClick={() => handleDownloadPlateSvg(item.plate)}
+                      className="px-2 py-1.5 rounded-md bg-zinc-950 border border-zinc-800 hover:border-indigo-500/60 hover:text-white text-[11px] text-zinc-300 transition-colors cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Export SVG Dropdown */}
       <div ref={svgPopRef} className="relative">
         <button
@@ -281,6 +458,7 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({
           onClick={() => {
             setSvgOpen((v) => !v);
             setPngMenuOpen(false);
+            setPlateMenuOpen(false);
           }}
           className="h-8 px-3 rounded-lg bg-zinc-900/95 hover:bg-zinc-800 border border-zinc-700 text-xs font-medium text-white flex items-center gap-1.5 backdrop-blur-md shadow-md transition-colors cursor-pointer"
         >
@@ -351,6 +529,7 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({
           onClick={() => {
             setPngMenuOpen((v) => !v);
             setSvgOpen(false);
+            setPlateMenuOpen(false);
           }}
           aria-label="选择图片导出分辨率"
           className="h-8 px-1.5 rounded-r-lg bg-indigo-600 hover:bg-indigo-500 border-l border-indigo-400/30 text-white flex items-center shadow-md transition-colors cursor-pointer"

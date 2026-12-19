@@ -23,6 +23,8 @@ export type AestheticColorRole =
 export interface SelectOption {
   label: string;
   value: string | number;
+  /** Optional 24x24 SVG glyph used to render a visual picker button. */
+  previewPath?: string;
 }
 
 export interface BaseParamDef {
@@ -78,6 +80,8 @@ export interface SeedParamDef extends BaseParamDef {
 export interface ImageParamDef extends BaseParamDef {
   type: 'image';
   accept?: string;
+  /** Sampling grid resolution for the longest edge (default 192). */
+  sampleResolution?: number;
 }
 
 export type ParamDef =

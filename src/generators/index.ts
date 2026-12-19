@@ -51,11 +51,23 @@ import { tacticalLabelGenerator } from './tacticalLabel';
 import { warpedCheckerGenerator } from './warpedChecker';
 import { waveTextureGenerator } from './waveTexture';
 import { y2kRingGenerator } from './y2kRing';
+import { popStickerGenerator } from './popSticker';
+import { pixelStickerGenerator } from './pixelSticker';
+import { pixelTypeGenerator } from './pixelType';
 
 /**
  * Pure Frontend Parametric & Interactive Vector Asset Generators
  */
-const frequent = [halftoneGenerator, dashLineGenerator, pixelIconGenerator, dotMatrixGenerator, fakeCodeGenerator];
+const frequent = [
+  halftoneGenerator,
+  popStickerGenerator,
+  pixelStickerGenerator,
+  pixelTypeGenerator,
+  dashLineGenerator,
+  pixelIconGenerator,
+  dotMatrixGenerator,
+  fakeCodeGenerator,
+];
 const frequentIds = new Set(frequent.map(generator => generator.id));
 
 export const GENERATORS: GeneratorDefinition[] = [
