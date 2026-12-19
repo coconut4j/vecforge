@@ -21,6 +21,8 @@ export const CATEGORIES = [
   { id: 'organic', label: '有机噪声' },
 ];
 
+const PIXEL_WORKSHOP_IDS = ['pixelSticker', 'pixelType'];
+
 const GeneratorThumb: React.FC<{ generator: GeneratorDefinition }> = React.memo(({ generator }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -72,20 +74,41 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const matches = (g: GeneratorDefinition) =>
+      g.id.toLowerCase().includes(q) ||
+      g.name.toLowerCase().includes(q) ||
+      g.enName.toLowerCase().includes(q) ||
+      g.description.toLowerCase().includes(q) ||
+      Boolean(g.presets?.some((preset) => preset.name.toLowerCase().includes(q)));
     return generators.filter((g) => {
       if (category === 'frequent' && displayCategory(g) !== 'frequent') return false;
       if (category !== 'all' && category !== 'frequent' && g.category !== category) return false;
-      if (!query.trim()) return true;
-      const q = query.trim().toLowerCase();
-      return (
-        g.id.toLowerCase().includes(q) ||
-        g.name.toLowerCase().includes(q) ||
-        g.enName.toLowerCase().includes(q) ||
-        g.description.toLowerCase().includes(q) ||
-        g.presets?.some(preset => preset.name.toLowerCase().includes(q))
-      );
+      if (!q) return true;
+      // A search hit on either secondary tool keeps the whole "像素工坊" group visible.
+      if (PIXEL_WORKSHOP_IDS.includes(g.id)) {
+        return PIXEL_WORKSHOP_IDS.some((id) => {
+          const sibling = generators.find((item) => item.id === id);
+          return sibling ? matches(sibling) : false;
+        });
+      }
+      return matches(g);
     });
   }, [generators, category, query]);
+
+  const renderCard = (gen: GeneratorDefinition) => (
+    <button
+      key={gen.id}
+      onClick={() => onSelect(gen.id)}
+      className="group flex items-center gap-4 p-3 rounded-xl text-left bg-zinc-900 border border-zinc-800 hover:border-indigo-400/60"
+    >
+      <GeneratorThumb generator={gen} />
+      <div className="min-w-0">
+        <div className="font-semibold text-sm">{gen.name}</div>
+        <p className="text-xs leading-5 text-zinc-400 mt-1 line-clamp-2">{gen.description}</p>
+      </div>
+    </button>
+  );
 
   return (
     <div className="h-screen w-screen overflow-y-auto bg-zinc-950 text-zinc-100">
@@ -120,12 +143,29 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           return <section key={cat.id} className="mt-7">
             <h3 className="font-semibold mb-3">{cat.label} <span className="text-xs font-normal text-zinc-500">{items.length}</span></h3>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {items.map(gen => <button key={gen.id} onClick={() => onSelect(gen.id)}
-                className="group flex items-center gap-4 p-3 rounded-xl text-left bg-zinc-900 border border-zinc-800 hover:border-indigo-400/60">
-                <GeneratorThumb generator={gen}/>
-                <div className="min-w-0"><div className="font-semibold text-sm">{gen.name}</div>
-                  <p className="text-xs leading-5 text-zinc-400 mt-1 line-clamp-2">{gen.description}</p></div>
-              </button>)}
+              {items.map((gen) => {
+                if (gen.id === 'pixelType') return null;
+                if (gen.id === 'pixelSticker') {
+                  const workshopItems = items.filter((item) => PIXEL_WORKSHOP_IDS.includes(item.id));
+                  return (
+                    <div
+                      key="pixel-workshop-group"
+                      className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-indigo-400/25 bg-indigo-950/20 p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 mb-2 px-1">
+                        <span className="text-xs font-semibold text-indigo-200">像素工坊</span>
+                        <span className="text-[11px] text-zinc-500">
+                          二级工具 · 打开后在页面顶部切换「像素对话框 / 像素字」
+                        </span>
+                      </div>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        {workshopItems.map((item) => renderCard(item))}
+                      </div>
+                    </div>
+                  );
+                }
+                return renderCard(gen);
+              })}
             </div>
           </section>;
         })}

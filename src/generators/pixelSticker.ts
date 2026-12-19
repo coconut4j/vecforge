@@ -1,6 +1,7 @@
 import { clamp, fmt } from '../core/math';
 import { SceneBuilder } from '../core/scene';
 import { GeneratorDefinition } from '../core/types';
+import { setParamGroups } from './designControls';
 
 type StickerType = 'bubbleHeart' | 'bubbleStar' | 'bubbleBang' | 'heart' | 'star' | 'plus';
 type TailDir = 'bl' | 'br' | 'none';
@@ -729,3 +730,26 @@ export const pixelStickerGenerator: GeneratorDefinition = {
     return scene;
   },
 };
+
+setParamGroups(pixelStickerGenerator, {
+  stickerType: '造型',
+  gridSize: '造型',
+  tailDir: '造型',
+  bubbleFrame: '造型',
+  hollow: '造型',
+  autoHighlight: '描边高光',
+  autoShade: '描边高光',
+  pixelShape: '描边高光',
+  outlineWidth: '描边高光',
+  stickerBorder: '描边高光',
+  dropShadow: '描边高光',
+  shadowOffset: '描边高光',
+  primaryColor: '配色',
+  fillColor: '配色',
+  accentColor: '配色',
+  shadeColor: '配色',
+  highlightColor: '配色',
+  outlineColor: '配色',
+  borderColor: '配色',
+  shadowColor: '配色',
+});

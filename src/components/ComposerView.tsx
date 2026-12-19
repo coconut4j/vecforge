@@ -27,7 +27,11 @@ import {
 import { GENERATORS, GENERATOR_MAP } from '../generators';
 import { GeneratorDefinition, ParamDef, SampledImageData } from '../core/types';
 import { SceneBuilder, SceneFadeMode } from '../core/scene';
-import { randomizeGeneratorState, synthesizeAestheticScheme } from '../core/aesthetics';
+import {
+  applyPaletteToGeneratorParams,
+  randomizeGeneratorState,
+  synthesizeAestheticScheme,
+} from '../core/aesthetics';
 import { copyTextToClipboard, downloadSvgFile, loadAndSampleImage } from '../core/exporter';
 import { clamp, DEG2RAD, fmt } from '../core/math';
 import { CanvasTheme } from './ParamSidebar';
@@ -408,6 +412,8 @@ interface ComposerViewProps {
   onBackToGallery: () => void;
   onOpenGeneratorStudio: (genId: string, layer?: ComposerLayer) => void;
   onToast: (msg: string) => void;
+  /** Set only while the global palette is locked; every colour is then mapped to these 5 swatches. */
+  lockedPaletteColors?: string[] | null;
 }
 
 export const ComposerView: React.FC<ComposerViewProps> = ({
@@ -420,6 +426,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
   onBackToGallery,
   onOpenGeneratorStudio,
   onToast,
+  lockedPaletteColors,
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     layers.length > 0 ? layers[layers.length - 1].id : null
@@ -997,6 +1004,10 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
 
   const handleAddGeneratorLayer = (genId: string) => {
     const newL = createGeneratorLayer(genId, artboard.width, artboard.height);
+    const gen = GENERATOR_MAP.get(genId);
+    if (gen && lockedPaletteColors) {
+      newL.params = applyPaletteToGeneratorParams(gen, newL.params || {}, lockedPaletteColors);
+    }
     onChangeLayers((prev) => [...prev, newL]);
     setSelectedId(newL.id);
     setAddMenuOpen(false);
@@ -1046,6 +1057,25 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
 
   // Studio Magic: One-Click Global Palette Harmonizer across ALL unlocked vector layers!
   const handleUnifyAllLayerColors = () => {
+    if (lockedPaletteColors) {
+      onChangeLayers((prev) =>
+        prev.map((layer) => {
+          if (layer.locked || layer.kind !== 'generator' || !layer.generatorId) return layer;
+          const gen = GENERATOR_MAP.get(layer.generatorId);
+          if (!gen) return layer;
+          return {
+            ...layer,
+            params: applyPaletteToGeneratorParams(
+              gen,
+              { ...gen.defaultParams, ...(layer.params || {}) },
+              lockedPaletteColors
+            ),
+          };
+        })
+      );
+      onToast('全画板已统一为全局锁定配色');
+      return;
+    }
     const scheme = synthesizeAestheticScheme(() => Math.random());
     onChangeLayers((prev) =>
       prev.map((layer, idx) => {
@@ -1083,7 +1113,8 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
       gen,
       { ...gen.defaultParams, ...(layer.params || {}) },
       layer.interactiveState || {},
-      false
+      false,
+      lockedPaletteColors ? { palette: lockedPaletteColors } : undefined
     );
     updateLayer(layer.id, {
       params: res.params,
@@ -2017,10 +2048,19 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
                               type="button"
                               onClick={() =>
                                 updateLayer(selectedLayer.id, {
-                                  params: {
-                                    ...selectedGen.defaultParams,
-                                    ...pr.params,
-                                  },
+                                  params: (() => {
+                                    const merged = {
+                                      ...selectedGen.defaultParams,
+                                      ...pr.params,
+                                    };
+                                    return lockedPaletteColors
+                                      ? applyPaletteToGeneratorParams(
+                                          selectedGen,
+                                          merged,
+                                          lockedPaletteColors
+                                        )
+                                      : merged;
+                                  })(),
                                   ...(pr.interactiveState
                                     ? {
                                         interactiveState: JSON.parse(

@@ -1,6 +1,6 @@
 import { Pt } from '../core/curve';
 import { clamp } from '../core/math';
-import { GeneratorContext, GeneratorInteractiveEvent, ParamDef } from '../core/types';
+import { GeneratorContext, GeneratorDefinition, GeneratorInteractiveEvent, ParamDef } from '../core/types';
 import { SceneBuilder } from '../core/scene';
 
 export function slider(key: string, label: string, min: number, max: number, step = 1): ParamDef {
@@ -21,3 +21,11 @@ export function normalizedPointer(ev: GeneratorInteractiveEvent): Pt {
 
 export const ink: ParamDef = { key: 'ink', label: '主色', type: 'color', colorRole: 'primary' };
 export const accent: ParamDef = { key: 'accent', label: '辅色', type: 'color', colorRole: 'secondary' };
+
+/** Attach secondary-tab group names to a generator's controls. */
+export function setParamGroups(generator: GeneratorDefinition, groups: Record<string, string>) {
+  for (const def of generator.params) {
+    const group = groups[def.key];
+    if (group) def.group = group;
+  }
+}

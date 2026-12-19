@@ -13,6 +13,7 @@ import { SceneBuilder } from '../core/scene';
 import { getSilhouetteLoops, silhouetteLoopsToPath, SilhouetteMode } from '../core/silhouette';
 import { GeneratorDefinition } from '../core/types';
 import { buildPresetSilhouettePath, HALFTONE_CLIP_PREVIEWS } from './halftoneShapes';
+import { setParamGroups } from './designControls';
 
 type StickerShape = 'star5' | 'star4' | 'burst' | 'heart' | 'bolt' | 'arrow' | 'bubble' | 'flower';
 type StickerFillMode = 'solid' | 'gradient' | 'halftone' | 'checker' | 'stripes';
@@ -668,3 +669,33 @@ export const popStickerGenerator: GeneratorDefinition = {
     return scene;
   },
 };
+
+setParamGroups(popStickerGenerator, {
+  shape: '外形',
+  shapeImage: '外形',
+  shapeMode: '外形',
+  shapeThreshold: '外形',
+  shapeInvert: '外形',
+  size: '外形',
+  centerMode: '外形',
+  holeScale: '外形',
+  layerCount: '叠层投影',
+  ringWidth: '叠层投影',
+  inkOutline: '叠层投影',
+  shadowX: '叠层投影',
+  shadowY: '叠层投影',
+  fillMode: '填充纹理',
+  fillAngle: '填充纹理',
+  fillColor: '填充纹理',
+  fillColor2: '填充纹理',
+  patternColor: '填充纹理',
+  patternScale: '填充纹理',
+  patternAngle: '填充纹理',
+  fade: '填充纹理',
+  borderColor: '配色',
+  ringColor1: '配色',
+  ringColor2: '配色',
+  ringColor3: '配色',
+  inkColor: '配色',
+  shadowColor: '配色',
+});

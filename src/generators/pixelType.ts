@@ -1,6 +1,7 @@
 import { clamp, fmt } from '../core/math';
 import { SceneBuilder } from '../core/scene';
 import { GeneratorDefinition } from '../core/types';
+import { setParamGroups } from './designControls';
 
 /**
  * Hand-drawn 5x7 pixel font. Keeping the glyphs as data means every exported
@@ -241,20 +242,20 @@ export const pixelTypeGenerator: GeneratorDefinition = {
     outlineWidth: 1,
     stickerBorder: true,
     tiltDeg: -5,
-    primaryColor: '#ffe9a8',
-    highlightColor: '#fffbe6',
-    shadeColor: '#e9b45b',
-    extrudeColor: '#3f5aa5',
-    outlineColor: '#1e3a8a',
+    primaryColor: '#e0f2fe',
+    highlightColor: '#ffffff',
+    shadeColor: '#7dd3fc',
+    extrudeColor: '#2563eb',
+    outlineColor: '#0b1230',
     borderColor: '#ffffff',
   },
   presets: [
     {
-      name: '奶油街机字 · 蓝墨立体像素',
+      name: '电光冰蓝 · 像素街机字',
       params: {},
     },
     {
-      name: '粉蓝波普 · 立体像素字牌',
+      name: '粉黛霓虹 · 像素立体字牌',
       params: {
         text: 'POP!',
         pixelSize: 26,
@@ -262,17 +263,17 @@ export const pixelTypeGenerator: GeneratorDefinition = {
         extrudeDir: 'br',
         highlightRows: 1,
         shadeRows: 1,
-        primaryColor: '#ff7ab8',
-        highlightColor: '#ffd6ec',
-        shadeColor: '#e04591',
-        extrudeColor: '#6d28d9',
+        primaryColor: '#ffd1e8',
+        highlightColor: '#ffffff',
+        shadeColor: '#ff5fa2',
+        extrudeColor: '#7c3aed',
         outlineColor: '#2e1065',
-        borderColor: '#fdf2f8',
+        borderColor: '#fff5fb',
         tiltDeg: -6,
       },
     },
     {
-      name: '荧光描边 · 镂空像素字',
+      name: '荧光酸橙 · 镂空像素字',
       params: {
         text: 'RISING / STAR',
         faceStyle: 'hollow',
@@ -301,19 +302,19 @@ export const pixelTypeGenerator: GeneratorDefinition = {
       },
     },
     {
-      name: '青柠街机 · 双行标语',
+      name: '薄荷气泡 · 双行像素标语',
       params: {
         text: 'LEVEL / UP',
         faceStyle: 'duotone',
         pixelSize: 22,
         extrudeDepth: 1,
         extrudeDir: 'br',
-        primaryColor: '#fef08a',
+        primaryColor: '#99f6e4',
         highlightColor: '#ffffff',
-        shadeColor: '#f59e0b',
-        extrudeColor: '#0f766e',
+        shadeColor: '#2dd4bf',
+        extrudeColor: '#0e7490',
         outlineColor: '#083344',
-        borderColor: '#f0fdfa',
+        borderColor: '#ecfeff',
         tiltDeg: -4,
       },
     },
@@ -461,3 +462,24 @@ export const pixelTypeGenerator: GeneratorDefinition = {
     return scene;
   },
 };
+
+setParamGroups(pixelTypeGenerator, {
+  text: '文案排版',
+  pixelSize: '文案排版',
+  letterSpacing: '文案排版',
+  lineSpacing: '文案排版',
+  tiltDeg: '文案排版',
+  faceStyle: '字面风格',
+  highlightRows: '字面风格',
+  shadeRows: '字面风格',
+  extrudeDepth: '立体描边',
+  extrudeDir: '立体描边',
+  outlineWidth: '立体描边',
+  stickerBorder: '立体描边',
+  primaryColor: '配色',
+  highlightColor: '配色',
+  shadeColor: '配色',
+  extrudeColor: '配色',
+  outlineColor: '配色',
+  borderColor: '配色',
+});

@@ -381,6 +381,48 @@ export function synthesizeAestheticScheme(rng: () => number): AestheticColorSche
   };
 }
 
+/**
+ * Turn a locked global 5-colour palette into the same semantic colour-role
+ * scheme used by every generator and by the randomizer.
+ *
+ * The five swatches use the semantics:
+ *   [0] primary anchor, [1] light/tertiary companion, [2] deep/grid companion,
+ *   [3] secondary anchor, [4] accent / contrast anchor.
+ * Sticker + highlight always take the lightest swatch and ink + shadow the
+ * darkest swatch, so no colours outside the five are introduced.
+ */
+export function schemeFromPalette(paletteColors: string[]): AestheticColorScheme {
+  const colors = paletteColors.slice(0, 5);
+  const hslLightness = (hex: string) => {
+    const [r, g, b] = hexToRgb(hex);
+    return (Math.max(r, g, b) + Math.min(r, g, b)) / 510;
+  };
+  // HSL lightness picks a gentle light swatch for sticker/highlight and a deep
+  // swatch for ink/shadow. Using raw luminance would promote a neon contrast
+  // green over the softer analogous tint, which makes borders look harsh.
+  const byLum = [...colors].sort((a, b) => hslLightness(a) - hslLightness(b));
+  const darkest = byLum[0] || '#111827';
+  const lightest = byLum[byLum.length - 1] || '#ffffff';
+  const secondDarkest = byLum.find((c) => c !== darkest) || colors[2] || darkest;
+  return {
+    name: '全局配色',
+    archetype: 'risograph',
+    colors: colors as AestheticColorScheme['colors'],
+    primary: colors[0] || darkest,
+    secondary: colors[3] || colors[1] || darkest,
+    tertiary: colors[1] || colors[2] || darkest,
+    accent: colors[4] || colors[2] || colors[0],
+    ink: darkest,
+    sticker: lightest,
+    highlight: lightest,
+    shadow: darkest,
+    // Keep a separate background role so ink/outline stays distinct from the
+    // plate it sits on (tactical labels, pixel bubbles, comic panels, etc.).
+    bg: secondDarkest,
+    grid: colors[2] || colors[1] || darkest,
+  };
+}
+
 // ============================================================================
 // 3. SEMANTIC COLOR ROLE INFERENCE & CURATED PARAMETER SAMPLING
 // ============================================================================
@@ -453,6 +495,32 @@ function resolveColorForParam(
     case 'accent':
       return scheme.accent;
   }
+}
+
+/**
+ * Deterministically remap every colour parameter of a generator to the locked
+ * global palette while leaving all structural parameters untouched.
+ */
+export function applyPaletteToGeneratorParams(
+  generator: GeneratorDefinition,
+  params: Record<string, any>,
+  paletteColors: string[]
+): Record<string, any> {
+  if (!paletteColors || paletteColors.length < 5) return { ...params };
+  const scheme = schemeFromPalette(paletteColors);
+  const next: Record<string, any> = { ...params };
+  let colorOrderIdx = 0;
+  let assignedPrimary: string | undefined;
+  for (const def of generator.params) {
+    if (def.type !== 'color') continue;
+    const col = resolveColorForParam(def.key, def.colorRole, colorOrderIdx, scheme, assignedPrimary);
+    if (colorOrderIdx === 0 || def.key === 'bgFill' || def.key === 'fillColor' || def.key === 'frontColor') {
+      assignedPrimary = col;
+    }
+    next[def.key] = col;
+    colorOrderIdx++;
+  }
+  return next;
 }
 
 const RHYTHM_POOL = [
@@ -601,7 +669,10 @@ export function randomizeGeneratorState(
 } {
   const seed = Math.floor(Math.random() * 999999) + 1;
   const rng = createRng(seed ^ Date.now());
-  const scheme = synthesizeAestheticScheme(rng);
+  const scheme =
+    options?.palette && options.palette.length >= 5
+      ? schemeFromPalette(options.palette)
+      : synthesizeAestheticScheme(rng);
 
   const next: Record<string, any> = { ...currentParams };
   const lockColors = Boolean(options?.lockColors);
@@ -723,6 +794,13 @@ export function randomizeGeneratorState(
     if (!lockStructure && customRes.interactiveState !== undefined) {
       nextInteractive = customRes.interactiveState;
     }
+  }
+
+  // A locked global palette is authoritative: some generators' custom hooks and
+  // repair rules derive tint/shade colours of their own. Remap those back to
+  // the five locked swatches so random can never leak colours outside it.
+  if (options?.palette && options.palette.length >= 5) {
+    Object.assign(next, applyPaletteToGeneratorParams(generator, next, options.palette));
   }
 
   // Universal Aesthetic Fade-Out / Vignette Curation (when structure isn't locked!)

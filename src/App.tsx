@@ -6,6 +6,7 @@ import { CATEGORIES, GalleryView } from './components/GalleryView';
 import { CanvasTheme, ParamSidebar } from './components/ParamSidebar';
 import { InteractiveCanvas } from './components/InteractiveCanvas';
 import { ExportToolbar } from './components/ExportToolbar';
+import { GlobalPaletteDock } from './components/GlobalPaletteDock';
 import {
   ARTBOARD_PRESETS,
   ArtboardPreset,
@@ -19,7 +20,13 @@ import {
   PresetItem,
   SampledImageData,
 } from './core/types';
-import { randomizeGeneratorState } from './core/aesthetics';
+import { applyPaletteToGeneratorParams, randomizeGeneratorState } from './core/aesthetics';
+import {
+  createGlobalPalette,
+  GlobalPaletteState,
+  loadPaletteState,
+  savePaletteState,
+} from './core/palette';
 
 const CUSTOM_PRESETS_KEY = 'rahoo-custom-presets-v1';
 
@@ -63,6 +70,22 @@ function saveCustomPresetsToStorage(data: Record<string, PresetItem[]>) {
   }
 }
 
+function applyPaletteToComposerLayers(layers: ComposerLayer[], colors: string[]): ComposerLayer[] {
+  return layers.map((layer) => {
+    if (layer.kind !== 'generator' || !layer.generatorId) return layer;
+    const gen = GENERATOR_MAP.get(layer.generatorId);
+    if (!gen) return layer;
+    return {
+      ...layer,
+      params: applyPaletteToGeneratorParams(
+        gen,
+        { ...gen.defaultParams, ...(layer.params || {}) },
+        colors
+      ),
+    };
+  });
+}
+
 function readInitialRouteFromHash(): { mode: 'outline' | 'gallery' | 'composer' | 'generator'; genId: string | null } {
   const hash = window.location.hash.replace(/^#/, '');
   if (hash === 'outline') return { mode: 'outline', genId: null };
@@ -85,15 +108,36 @@ export const App: React.FC = () => {
   const [editingComposerLayerId, setEditingComposerLayerId] = useState<string | null>(null);
 
   const [singleArtboard, setSingleArtboard] = useState<ArtboardPreset>(ARTBOARD_PRESETS[0]);
+  const [paletteState, setPaletteState] = useState<GlobalPaletteState>(() => loadPaletteState());
+  const activeGlobalPalette = useMemo(
+    () => paletteState.palettes.find((p) => p.id === paletteState.activeId) ?? null,
+    [paletteState]
+  );
+  const lockedPaletteColors =
+    paletteState.locked && activeGlobalPalette ? activeGlobalPalette.colors : null;
 
   // Multi-Layer Composer State
   const initialComposer = useMemo(() => createStarterTemplate('techBanner'), []);
   const [composerArtboard, setComposerArtboard] = useState<ArtboardPreset>(
     initialComposer.artboard
   );
-  const [composerLayers, setComposerLayers] = useState<ComposerLayer[]>(initialComposer.layers);
+  const [composerLayers, setComposerLayers] = useState<ComposerLayer[]>(() => {
+    const starter = createStarterTemplate('techBanner');
+    const initialActive = paletteState.palettes.find((p) => p.id === paletteState.activeId);
+    return paletteState.locked && initialActive
+      ? applyPaletteToComposerLayers(starter.layers, initialActive.colors)
+      : starter.layers;
+  });
 
-  const [paramsByGen, setParamsByGen] = useState<Record<string, Record<string, any>>>({});
+  const [paramsByGen, setParamsByGen] = useState<Record<string, Record<string, any>>>(() => {
+    const initialActive = paletteState.palettes.find((p) => p.id === paletteState.activeId);
+    if (!paletteState.locked || !initialActive) return {};
+    const mapped: Record<string, Record<string, any>> = {};
+    for (const gen of GENERATORS) {
+      mapped[gen.id] = applyPaletteToGeneratorParams(gen, { ...gen.defaultParams }, initialActive.colors);
+    }
+    return mapped;
+  });
   const [interactiveByGen, setInteractiveByGen] = useState<Record<string, Record<string, any>>>({});
   const [imagesByGen, setImagesByGen] = useState<
     Record<string, Record<string, SampledImageData | undefined>>
@@ -117,6 +161,10 @@ export const App: React.FC = () => {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
   }, []);
+
+  useEffect(() => {
+    savePaletteState(paletteState);
+  }, [paletteState]);
 
   useEffect(() => {
     if (!toast) return;
@@ -206,6 +254,91 @@ export const App: React.FC = () => {
     singleArtboard.height,
   ]);
 
+  const applyPaletteEverywhere = useCallback(
+    (colors: string[]) => {
+      setParamsByGen((prev) => {
+        const next: Record<string, Record<string, any>> = { ...prev };
+        for (const gen of GENERATORS) {
+          const existing =
+            prev[gen.id] ?? (activeGenerator?.id === gen.id ? currentParams : gen.defaultParams);
+          next[gen.id] = applyPaletteToGeneratorParams(
+            gen,
+            { ...gen.defaultParams, ...existing },
+            colors
+          );
+        }
+        return next;
+      });
+      setComposerLayers((prev) => applyPaletteToComposerLayers(prev, colors));
+    },
+    [activeGenerator, currentParams]
+  );
+
+  const handleSaveGlobalPalette = useCallback(
+    (name: string, seeds: string[], lockAfter: boolean) => {
+      const palette = createGlobalPalette(name, seeds);
+      setPaletteState((prev) => ({
+        ...prev,
+        palettes: [palette, ...prev.palettes],
+        activeId: palette.id,
+        locked: lockAfter ? true : prev.locked,
+      }));
+      applyPaletteEverywhere(palette.colors);
+      showToast(
+        lockAfter
+          ? `已保存并全局锁定配色 · ${palette.name}`
+          : `已保存并应用配色 · ${palette.name}（未锁定，随机仍可换色）`
+      );
+    },
+    [applyPaletteEverywhere, showToast]
+  );
+
+  const handleApplyGlobalPalette = useCallback(
+    (id: string) => {
+      const palette = paletteState.palettes.find((p) => p.id === id);
+      if (!palette) return;
+      setPaletteState((prev) => ({ ...prev, activeId: palette.id }));
+      applyPaletteEverywhere(palette.colors);
+      showToast(
+        paletteState.locked
+          ? `已应用全局锁定配色 · ${palette.name}`
+          : `已应用配色 · ${palette.name}（未锁定，可继续随机换色）`
+      );
+    },
+    [paletteState.palettes, paletteState.locked, applyPaletteEverywhere, showToast]
+  );
+
+  const handleDeleteGlobalPalette = useCallback(
+    (id: string) => {
+      const target = paletteState.palettes.find((p) => p.id === id);
+      const wasActive = paletteState.activeId === id;
+      setPaletteState((prev) => ({
+        ...prev,
+        palettes: prev.palettes.filter((p) => p.id !== id),
+        activeId: prev.activeId === id ? null : prev.activeId,
+        locked: prev.activeId === id ? false : prev.locked,
+      }));
+      showToast(
+        wasActive
+          ? `已删除当前配色方案${target ? ` · ${target.name}` : ''}（已解除全局锁定）`
+          : '已删除配色方案'
+      );
+    },
+    [paletteState.palettes, paletteState.activeId, showToast]
+  );
+
+  const handleToggleGlobalLock = useCallback(() => {
+    if (!activeGlobalPalette) return;
+    const nextLocked = !paletteState.locked;
+    setPaletteState((prev) => ({ ...prev, locked: nextLocked }));
+    if (nextLocked) {
+      applyPaletteEverywhere(activeGlobalPalette.colors);
+      showToast(`已全局锁定配色 · ${activeGlobalPalette.name}`);
+    } else {
+      showToast('已解除全局锁定 · 配色仍已保存，随机灵感可自由换色');
+    }
+  }, [activeGlobalPalette, paletteState.locked, applyPaletteEverywhere, showToast]);
+
   const pushHistoryCheckpoint = useCallback(
     (genId: string, paramsSnap: Record<string, any>, interactiveSnap: Record<string, any>) => {
       const snap = cloneSnapshot({ params: paramsSnap, interactiveState: interactiveSnap });
@@ -281,7 +414,7 @@ export const App: React.FC = () => {
       currentParams,
       currentInteractiveState,
       hasUploadedImage,
-      { lockColors, lockStructure }
+      { lockColors, lockStructure, palette: lockedPaletteColors }
     );
 
     setParamsByGen((prev) => ({
@@ -308,6 +441,7 @@ export const App: React.FC = () => {
     currentImages,
     lockColors,
     lockStructure,
+    lockedPaletteColors,
     pushHistoryCheckpoint,
     showToast,
   ]);
@@ -462,13 +596,16 @@ export const App: React.FC = () => {
   const handleApplyPreset = (preset: PresetItem) => {
     if (!activeGenerator) return;
     pushHistoryCheckpoint(activeGenerator.id, currentParams, currentInteractiveState);
+    const merged = {
+      ...activeGenerator.defaultParams,
+      _fadeMode: 'none',
+      ...preset.params,
+    };
     setParamsByGen((prev) => ({
       ...prev,
-      [activeGenerator.id]: {
-        ...activeGenerator.defaultParams,
-        _fadeMode: 'none',
-        ...preset.params,
-      },
+      [activeGenerator.id]: lockedPaletteColors
+        ? applyPaletteToGeneratorParams(activeGenerator, merged, lockedPaletteColors)
+        : merged,
     }));
     if (preset.interactiveState !== undefined) {
       setInteractiveByGen((prev) => ({
@@ -476,7 +613,11 @@ export const App: React.FC = () => {
         [activeGenerator.id]: JSON.parse(JSON.stringify(preset.interactiveState)),
       }));
     }
-    showToast(`已应用预设 · ${preset.name}`);
+    showToast(
+      lockedPaletteColors
+        ? `已应用预设 · ${preset.name}（配色跟随全局锁定）`
+        : `已应用预设 · ${preset.name}`
+    );
   };
 
   const handleSaveCustomPreset = (name: string) => {
@@ -512,9 +653,16 @@ export const App: React.FC = () => {
   const handleReset = () => {
     if (!activeGenerator) return;
     pushHistoryCheckpoint(activeGenerator.id, currentParams, currentInteractiveState);
+    const resetParams = lockedPaletteColors
+      ? applyPaletteToGeneratorParams(
+          activeGenerator,
+          { ...activeGenerator.defaultParams },
+          lockedPaletteColors
+        )
+      : { ...activeGenerator.defaultParams };
     setParamsByGen((prev) => ({
       ...prev,
-      [activeGenerator.id]: { ...activeGenerator.defaultParams },
+      [activeGenerator.id]: resetParams,
     }));
     setInteractiveByGen((prev) => ({
       ...prev,
@@ -524,7 +672,7 @@ export const App: React.FC = () => {
     }));
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    showToast('已重置为默认参数');
+    showToast(lockedPaletteColors ? '已重置为默认结构（配色保持全局锁定）' : '已重置为默认参数');
   };
 
   const handleUploadImage = (key: string, data: SampledImageData | undefined) => {
@@ -543,9 +691,12 @@ export const App: React.FC = () => {
     pushHistoryCheckpoint(activeGenerator.id, currentParams, currentInteractiveState);
     const res = activeGenerator.onAction(actionId, currentParams, currentInteractiveState);
     if (res.params) {
+      const nextParams = lockedPaletteColors
+        ? applyPaletteToGeneratorParams(activeGenerator, res.params, lockedPaletteColors)
+        : res.params;
       setParamsByGen((prev) => ({
         ...prev,
-        [activeGenerator.id]: res.params!,
+        [activeGenerator.id]: nextParams,
       }));
     }
     if (res.interactiveState) {
@@ -586,18 +737,34 @@ export const App: React.FC = () => {
     [activeGenerator, currentScene, currentParams, currentInteractiveState, pushHistoryCheckpoint]
   );
 
-  if (outlineOpen) return <OutlineView onBack={() => setOutlineOpen(false)} onDecorate={(outline,w,h) => {
-    const id = 'pathOrnaments';
-    const scale = 0.88 * Math.min(singleArtboard.width / w, singleArtboard.height / h);
-    const points = outline.map(([x,y]) => [
-      0.5 + (x-w/2)*scale/singleArtboard.width,
-      0.5 + (y-h/2)*scale/singleArtboard.height,
-    ]);
-    setInteractiveByGen(prev => ({...prev,[id]:{points}}));
-    setParamsByGen(prev => ({...prev,[id]:{...prev[id],trajectory:'draw',closed:true}}));
-    setOutlineOpen(false);
-    handleSelectGenerator(id);
-  }} />;
+  const paletteDock = (
+    <GlobalPaletteDock
+      paletteState={paletteState}
+      activePalette={activeGlobalPalette}
+      onSavePalette={handleSaveGlobalPalette}
+      onApplyPalette={handleApplyGlobalPalette}
+      onDeletePalette={handleDeleteGlobalPalette}
+      onToggleGlobalLock={handleToggleGlobalLock}
+    />
+  );
+
+  if (outlineOpen) return (
+    <>
+      <OutlineView onBack={() => setOutlineOpen(false)} onDecorate={(outline,w,h) => {
+        const id = 'pathOrnaments';
+        const scale = 0.88 * Math.min(singleArtboard.width / w, singleArtboard.height / h);
+        const points = outline.map(([x,y]) => [
+          0.5 + (x-w/2)*scale/singleArtboard.width,
+          0.5 + (y-h/2)*scale/singleArtboard.height,
+        ]);
+        setInteractiveByGen(prev => ({...prev,[id]:{points}}));
+        setParamsByGen(prev => ({...prev,[id]:{...prev[id],trajectory:'draw',closed:true}}));
+        setOutlineOpen(false);
+        handleSelectGenerator(id);
+      }} />
+      {paletteDock}
+    </>
+  );
 
   // Mode 1: Multi-Layer Studio Composer!
   if (composerOpen) {
@@ -610,6 +777,7 @@ export const App: React.FC = () => {
           onChangeLayers={setComposerLayers}
           onChangeArtboard={setComposerArtboard}
           onChangeCanvasTheme={setCanvasTheme}
+          lockedPaletteColors={lockedPaletteColors}
           onBackToGallery={() => {
             setComposerOpen(false);
             setActiveId(null);
@@ -617,6 +785,7 @@ export const App: React.FC = () => {
           onOpenGeneratorStudio={handleEditComposerLayerInStudio}
           onToast={showToast}
         />
+        {paletteDock}
         {toast && (
           <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-zinc-900/95 border border-indigo-500/40 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-md animate-fade-in">
             {toast}
@@ -637,6 +806,7 @@ export const App: React.FC = () => {
           onOpenOutline={() => setOutlineOpen(true)}
           onOpenComposer={() => setComposerOpen(true)}
         />
+        {paletteDock}
         {toast && (
           <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-zinc-900/95 border border-indigo-500/40 text-xs font-medium text-zinc-100 shadow-2xl backdrop-blur-md animate-fade-in">
             {toast}
@@ -683,12 +853,36 @@ export const App: React.FC = () => {
           <span>多层拼装台 ({composerLayers.length})</span>
         </button>
 
-        <select aria-label="切换素材" value={activeGenerator.id} onChange={e => handleSelectGenerator(e.target.value)}
+        <select aria-label="切换素材" value={activeGenerator.id === 'pixelType' ? 'pixelSticker' : activeGenerator.id} onChange={e => handleSelectGenerator(e.target.value)}
           className="min-w-0 max-w-xs h-8 rounded-lg bg-zinc-900 border border-zinc-800 px-2 text-xs">
           {CATEGORIES.slice(1).map(cat => <optgroup key={cat.id} label={cat.label}>
-            {GENERATORS.filter(g => displayCategory(g) === cat.id).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            {GENERATORS.filter(g => displayCategory(g) === cat.id && g.id !== 'pixelType').map(g => <option key={g.id} value={g.id}>{g.id === 'pixelSticker' ? '像素工坊（像素对话框 / 像素立体字）' : g.name}</option>)}
           </optgroup>)}
         </select>
+
+        {(activeGenerator.id === 'pixelSticker' || activeGenerator.id === 'pixelType') && (
+          <div className="ml-1 flex items-center rounded-lg bg-zinc-900 border border-zinc-800 p-0.5 shrink-0" role="tablist" aria-label="像素工坊二级工具">
+            {[
+              { id: 'pixelSticker', label: '像素对话框' },
+              { id: 'pixelType', label: '像素字' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeGenerator.id === tab.id}
+                onClick={() => handleSelectGenerator(tab.id)}
+                className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                  activeGenerator.id === tab.id
+                    ? 'bg-indigo-500 text-white shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
       {/* Main Studio Workspace */}
@@ -787,6 +981,8 @@ export const App: React.FC = () => {
           />
         </div>
       </div>
+
+      {paletteDock}
 
       {/* Floating Toast Notification */}
       {toast && (

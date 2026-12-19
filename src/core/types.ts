@@ -144,6 +144,8 @@ export interface GeneratorContext {
 export interface RandomizeOptions {
   lockColors?: boolean;
   lockStructure?: boolean;
+  /** When set (global palette is locked), every colour is drawn from this 5-colour palette. */
+  palette?: string[] | null;
 }
 
 export interface GeneratorDefinition {

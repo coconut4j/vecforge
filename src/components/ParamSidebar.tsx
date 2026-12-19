@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Dice5, Upload, Trash2, Sparkles, BookmarkPlus, X, Blend, Ratio } from 'lucide-react';
 import { GeneratorDefinition, ParamDef, PresetItem, SampledImageData } from '../core/types';
 import { SceneFadeMode, SceneFadeRenderStyle } from '../core/scene';
@@ -61,12 +61,29 @@ export const ParamSidebar: React.FC<ParamSidebarProps> = ({
 }) => {
   const [namingPreset, setNamingPreset] = useState(false);
   const [presetDraftName, setPresetDraftName] = useState('');
+  const [activeParamGroup, setActiveParamGroup] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveParamGroup(null);
+  }, [generator.id]);
 
   if (collapsed) return null;
 
   const visibleParams = generator.params.filter((def) =>
     def.visibleWhen ? def.visibleWhen(params) : true
   );
+  const groupNames = Array.from(
+    new Set(visibleParams.map((def) => def.group).filter((g): g is string => Boolean(g)))
+  );
+  const hasParamGroups = groupNames.length > 1;
+  const currentParamGroup = hasParamGroups
+    ? activeParamGroup && groupNames.includes(activeParamGroup)
+      ? activeParamGroup
+      : groupNames[0]
+    : null;
+  const shownParams = hasParamGroups
+    ? visibleParams.filter((def) => def.group === currentParamGroup)
+    : visibleParams;
 
   const handleFileChange = async (
     key: string,
@@ -701,8 +718,37 @@ export const ParamSidebar: React.FC<ParamSidebarProps> = ({
           );
         })()}
 
-        {/* Dynamic Parameter Controls */}
-        <div className="space-y-4">{visibleParams.map(renderControl)}</div>
+        {/* Dynamic Parameter Controls · secondary tabs when a generator defines groups */}
+        {hasParamGroups && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium text-zinc-400 tracking-wide">参数分类</div>
+            <div
+              className="grid gap-1 p-1 rounded-lg bg-zinc-950/90 border border-zinc-800/90"
+              style={{
+                gridTemplateColumns: `repeat(${Math.min(4, groupNames.length)}, minmax(0, 1fr))`,
+              }}
+            >
+              {groupNames.map((groupName) => {
+                const active = currentParamGroup === groupName;
+                return (
+                  <button
+                    key={groupName}
+                    type="button"
+                    onClick={() => setActiveParamGroup(groupName)}
+                    className={`px-2 py-1.5 rounded-md text-[11px] font-medium transition-all cursor-pointer truncate ${
+                      active
+                        ? 'bg-indigo-500 text-white shadow-sm'
+                        : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+                    }`}
+                  >
+                    {groupName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        <div className="space-y-4">{shownParams.map(renderControl)}</div>
 
         {/* Preview Background Switcher */}
         <div className="pt-3 border-t border-zinc-800/80 space-y-2">
