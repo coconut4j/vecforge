@@ -3,6 +3,7 @@ import { sampleImageCell } from '../core/exporter';
 import { clamp, createRng, fourPointStarPath, lerpColor, rgbToHex } from '../core/math';
 import { SceneBuilder } from '../core/scene';
 import { GeneratorDefinition } from '../core/types';
+import { setParamGroups } from './designControls';
 
 /**
  * Cell values in procedural/template pixel grid:
@@ -1780,3 +1781,43 @@ export const pixelIconGenerator: GeneratorDefinition = {
     return scene;
   },
 };
+
+setParamGroups(pixelIconGenerator, {
+  sourceMode: '生成',
+  spriteArchetype: '生成',
+  complexity: '生成',
+  seed: '生成',
+  paramShape: '生成',
+  paramPoints: '生成',
+  paramPinch: '生成',
+  paramRotate: '生成',
+  paramHollow: '生成',
+  template: '生成',
+  rotSteps: '生成',
+  flipX: '生成',
+  flipY: '生成',
+  pixelImage: '传图',
+  imgColorMode: '传图',
+  imgBgMode: '传图',
+  lumThreshold: '传图',
+  colorLevels: '传图',
+  ditherStrength: '传图',
+  gridSize: '颗粒',
+  outlineMode: '颗粒',
+  shadingMode: '颗粒',
+  pixelShape: '颗粒',
+  pixelGap: '颗粒',
+  pixelRadius: '颗粒',
+  dropShadow: '颗粒',
+  shadowOffset: '颗粒',
+  pixelDissolve: '颗粒',
+  dissolveStart: '颗粒',
+  fillColor: '配色',
+  accentColor: '配色',
+  highlightColor: '配色',
+  outlineColor: '配色',
+  shadowColor: '配色',
+  brushMode: '手绘',
+  mirrorDraw: '手绘',
+  showGuideGrid: '手绘',
+});

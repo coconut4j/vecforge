@@ -725,7 +725,7 @@ export const ParamSidebar: React.FC<ParamSidebarProps> = ({
             <div
               className="grid gap-1 p-1 rounded-lg bg-zinc-950/90 border border-zinc-800/90"
               style={{
-                gridTemplateColumns: `repeat(${Math.min(4, groupNames.length)}, minmax(0, 1fr))`,
+                gridTemplateColumns: `repeat(${Math.min(5, groupNames.length)}, minmax(0, 1fr))`,
               }}
             >
               {groupNames.map((groupName) => {

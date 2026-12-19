@@ -853,18 +853,19 @@ export const App: React.FC = () => {
           <span>多层拼装台 ({composerLayers.length})</span>
         </button>
 
-        <select aria-label="切换素材" value={activeGenerator.id === 'pixelType' ? 'pixelSticker' : activeGenerator.id} onChange={e => handleSelectGenerator(e.target.value)}
+        <select aria-label="切换素材" value={['pixelSticker', 'pixelType', 'pixelIcon'].includes(activeGenerator.id) ? 'pixelSticker' : activeGenerator.id} onChange={e => handleSelectGenerator(e.target.value)}
           className="min-w-0 max-w-xs h-8 rounded-lg bg-zinc-900 border border-zinc-800 px-2 text-xs">
           {CATEGORIES.slice(1).map(cat => <optgroup key={cat.id} label={cat.label}>
-            {GENERATORS.filter(g => displayCategory(g) === cat.id && g.id !== 'pixelType').map(g => <option key={g.id} value={g.id}>{g.id === 'pixelSticker' ? '像素工坊（像素对话框 / 像素立体字）' : g.name}</option>)}
+            {GENERATORS.filter(g => displayCategory(g) === cat.id && g.id !== 'pixelType' && g.id !== 'pixelIcon').map(g => <option key={g.id} value={g.id}>{g.id === 'pixelSticker' ? '像素工坊（对话框 / 像素字 / 像素工作台）' : g.name}</option>)}
           </optgroup>)}
         </select>
 
-        {(activeGenerator.id === 'pixelSticker' || activeGenerator.id === 'pixelType') && (
+        {['pixelSticker', 'pixelType', 'pixelIcon'].includes(activeGenerator.id) && (
           <div className="ml-1 flex items-center rounded-lg bg-zinc-900 border border-zinc-800 p-0.5 shrink-0" role="tablist" aria-label="像素工坊二级工具">
             {[
               { id: 'pixelSticker', label: '像素对话框' },
               { id: 'pixelType', label: '像素字' },
+              { id: 'pixelIcon', label: '像素工作台' },
             ].map((tab) => (
               <button
                 key={tab.id}

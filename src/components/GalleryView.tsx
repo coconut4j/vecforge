@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ScanLine, Search, Layers, ArrowUpRight } from 'lucide-react';
+import { ScanLine, Search, Layers, ArrowUpRight, X, Sparkles } from 'lucide-react';
 import { GeneratorDefinition } from '../core/types';
 
 import { displayCategory } from '../generators';
@@ -21,7 +21,7 @@ export const CATEGORIES = [
   { id: 'organic', label: '有机噪声' },
 ];
 
-const PIXEL_WORKSHOP_IDS = ['pixelSticker', 'pixelType'];
+const PIXEL_WORKSHOP_IDS = ['pixelSticker', 'pixelType', 'pixelIcon'];
 
 const GeneratorThumb: React.FC<{ generator: GeneratorDefinition }> = React.memo(({ generator }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -72,6 +72,20 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 }) => {
   const [category, setCategory] = useState<string>('all');
   const [query, setQuery] = useState('');
+  const [workshopOpen, setWorkshopOpen] = useState(false);
+
+  useEffect(() => {
+    if (!workshopOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWorkshopOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [workshopOpen]);
+
+  const workshopGenerators = PIXEL_WORKSHOP_IDS.map((id) =>
+    generators.find((gen) => gen.id === id)
+  ).filter((gen): gen is GeneratorDefinition => Boolean(gen));
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -144,7 +158,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <h3 className="font-semibold mb-3">{cat.label} <span className="text-xs font-normal text-zinc-500">{items.length}</span></h3>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {items.map((gen) => {
-                if (gen.id === 'pixelType') return null;
+                if (gen.id !== 'pixelSticker' && PIXEL_WORKSHOP_IDS.includes(gen.id)) return null;
                 if (gen.id === 'pixelSticker') {
                   const workshopItems = items.filter((item) => PIXEL_WORKSHOP_IDS.includes(item.id));
                   return (
@@ -152,13 +166,22 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                       key="pixel-workshop-group"
                       className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-indigo-400/25 bg-indigo-950/20 p-3"
                     >
-                      <div className="flex flex-wrap items-center gap-2 mb-2 px-1">
+                      <button
+                        type="button"
+                        onClick={() => setWorkshopOpen(true)}
+                        className="w-full flex flex-wrap items-center gap-2 mb-2 px-1 py-0.5 text-left group cursor-pointer"
+                        title="点击打开像素工坊浮窗"
+                      >
                         <span className="text-xs font-semibold text-indigo-200">像素工坊</span>
                         <span className="text-[11px] text-zinc-500">
-                          二级工具 · 打开后在页面顶部切换「像素对话框 / 像素字」
+                          3 个二级工具 · 对话框 / 像素字 / 像素工作台 · 点击打开浮窗
                         </span>
-                      </div>
-                      <div className="grid sm:grid-cols-2 gap-3">
+                        <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-indigo-300 group-hover:text-indigo-100">
+                          <Sparkles className="w-3 h-3" />
+                          打开浮窗
+                        </span>
+                      </button>
+                      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         {workshopItems.map((item) => renderCard(item))}
                       </div>
                     </div>
@@ -171,6 +194,70 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         })}
         {filtered.length === 0 && <p className="py-12 text-center text-sm text-zinc-400">没有匹配的素材，试试其他关键词或分类。</p>}
       </main>
+
+      {workshopOpen && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setWorkshopOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="像素工坊"
+            className="w-full max-w-4xl max-h-[86vh] overflow-y-auto rounded-2xl bg-zinc-900 border border-indigo-400/30 shadow-2xl p-5 space-y-4"
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-indigo-300" />
+                  像素工坊 · 浮窗工具菜单
+                </h3>
+                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                  三个像素工具已经合并到同一个入口。点下面的工具直接进入；进入后仍可在页面顶部 Tab 随时切换。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWorkshopOpen(false)}
+                aria-label="关闭像素工坊浮窗"
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid sm:grid-cols-3 gap-3">
+              {workshopGenerators.map((gen) => (
+                <button
+                  key={gen.id}
+                  type="button"
+                  onClick={() => {
+                    setWorkshopOpen(false);
+                    onSelect(gen.id);
+                  }}
+                  className="group flex flex-col gap-3 p-4 rounded-xl text-left bg-zinc-950/70 border border-zinc-800 hover:border-indigo-400/70 hover:bg-indigo-950/20 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <GeneratorThumb generator={gen} />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-zinc-100">{gen.name}</div>
+                      <div className="text-[11px] text-indigo-300/80 mt-0.5">
+                        {gen.categoryLabel}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs leading-5 text-zinc-400 line-clamp-3">{gen.description}</p>
+                  <span className="text-[11px] text-indigo-300 group-hover:text-indigo-200 mt-auto">
+                    进入工具 →
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
