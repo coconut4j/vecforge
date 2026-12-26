@@ -4,6 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "predev": "npm run build:glass",
+    "prebuild": "npm run build:glass",
+    "prebuild:single": "npm run build:glass",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:single": "tsc -b && node scripts/build-singlefile.mjs",

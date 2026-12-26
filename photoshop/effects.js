@@ -1,8 +1,9 @@
+import { screenPixels, screenDefaults } from './screen';
 import { pair, wrapStrip, wrapDefaults } from './wrap';
 import { chrome, deform, initial, styles, finishes } from '../src/effects/kernel';
 import { readPixels, writePixels } from './engine';
 const { app, core, constants } = require('photoshop');
-const names = ['水波置换', 'MAP 图层置换', '液态金属', '动态文字', '立绘绕字'];
+const names = ['水波置换', 'MAP 图层置换', '液态金属', '动态文字', '立绘绕字', '线描与网点'];
 
 async function apply(ctx, mode, p) {
   const doc = app.activeDocument,
@@ -18,13 +19,16 @@ async function apply(ctx, mode, p) {
   const width = Math.min(doc.width, Math.ceil(b.right)) - x,
     height = Math.min(doc.height, Math.ceil(b.bottom)) - y;
   if (!(width > 0 && height > 0)) throw Error('图层没有可处理区域。');
-  const extra = layers
-    ? Math.ceil((height * Math.abs(p.lift)) / 100) + 2
-    : mode === 3
-      ? Math.ceil(height * 0.8)
-      : mode === 2
-        ? 2
-        : Math.ceil(Math.min(width, height) * 0.24);
+  const extra =
+    mode === 5
+      ? 0
+      : layers
+        ? Math.ceil((height * Math.abs(p.lift)) / 100) + 2
+        : mode === 3
+          ? Math.ceil(height * 0.8)
+          : mode === 2
+            ? 2
+            : Math.ceil(Math.min(width, height) * 0.24);
   const area = {
     left: Math.max(0, x - (layers || mode === 3 ? 0 : extra)),
     right: Math.min(doc.width, x + width + (layers || mode === 3 ? 0 : extra)),
@@ -55,6 +59,12 @@ async function apply(ctx, mode, p) {
   if (!inside) throw Error('没有找到不透明内容，请检查选区和图层。');
   if (alpha && !outside) throw Error('金属效果需要透明轮廓或局部选区。');
   if (ctx.isCancelled) return;
+  if (mode === 5) {
+    const result = screenPixels(src, w, h, area.left, area.top, p);
+    if (!result.some((v, i) => i % 4 === 3 && v)) throw Error('没有生成可见纹理，请切换黑线或白线。');
+    if (!ctx.isCancelled) await writePixels(ctx, doc, area, result, 'VecForge · ' + names[mode]);
+    return;
+  }
   if (layers) {
     const silhouette = await readPixels(doc, false, area, layers.front.id);
     const result = wrapStrip(src, silhouette, w, h, y - area.top, height, p);
@@ -78,6 +88,11 @@ export async function openEffects() {
   try {
     if (!app.documents.length) throw Error('请先打开文档。');
     dialog = document.createElement('dialog');
+    const screens = [
+      ['pitch', '间距 px', 3, 150],
+      ['tilt', '角度 °', -90, 90],
+      ['tone', '明暗对比 %', 10, 250],
+    ];
     const controls = [
       ['lift', '弧高 % · 正向上，负向下', -150, 150],
       ['lead', '提前距离 % · 越大越早起弯', 10, 600],
@@ -93,7 +108,7 @@ export async function openEffects() {
       ['contrast', '金属对比度 %', 50, 180],
     ];
     const group = (id, items) =>
-      `<sp-radio-group column id="${id}">${items.map((v, i) => `<sp-radio value="${id === 'mode' ? names.length - 1 - i : i}" ${i ? '' : 'checked'}>${v}</sp-radio>`).join('')}</sp-radio-group>`;
+      `<sp-radio-group column id="${id}">${items.map((v, i) => `<sp-radio value="${id === 'mode' ? names.indexOf(v) : i}" ${i ? '' : 'checked'}>${v}</sp-radio>`).join('')}</sp-radio-group>`;
     const render = (list, values) =>
       list
         .map(
@@ -103,11 +118,16 @@ export async function openEffects() {
         .join('');
     dialog.innerHTML =
       '<sp-heading size="S">VecForge · 变形与材质</sp-heading>' +
-      group('mode', [...names].reverse()) +
+      group('mode', [names[4], names[5], ...names.slice(0, 4)]) +
       '<div style="height:340px;width:410px;overflow:auto">' +
       '<div id="wrapPanel"><sp-body>上层 B 透明立绘，下层 A 文字或图案。选 A 或同时选中两层。百分比以 A 高度为准。</sp-body>' +
       render(controls, wrapDefaults) +
       '<sp-body>无选区时自动隐藏原 A。有选区时保留原 A 可见。</sp-body></div>' +
+      '<div id="screenPanel" style="display:none"><sp-body>选中立绘或照片。生成透明纹理后，隐藏原图查看。</sp-body>' +
+      render(screens, screenDefaults) +
+      group('pattern', ['平行线', '圆点', '交叉排线']) +
+      group('paper', ['黑线 · 浅底', '白线 · 深底', '原图色 · 浅底']) +
+      '</div>' +
       '<div id="classicPanel" style="display:none">' +
       render(sliders, initial) +
       '<sp-body>金属材质</sp-body>' +
@@ -125,15 +145,24 @@ export async function openEffects() {
           ?.getAttribute('value') || 0,
       );
     el('mode').addEventListener?.('change', () => {
-      const wrap = choice('mode') === 4;
-      el('wrapPanel').style.display = wrap ? 'block' : 'none';
-      el('classicPanel').style.display = wrap ? 'none' : 'block';
+      const mode = choice('mode');
+      el('wrapPanel').style.display = mode === 4 ? 'block' : 'none';
+      el('screenPanel').style.display = mode === 5 ? 'block' : 'none';
+      el('classicPanel').style.display = mode >= 4 ? 'none' : 'block';
     });
     let request;
     el('cancel').addEventListener('click', () => dialog.close());
     el('apply').addEventListener('click', () => {
-      const p = { ...initial, ...wrapDefaults, finish: choice('finish'), style: choice('style') };
-      for (const [key, , min, max] of [...sliders, ...controls]) {
+      const p = {
+        ...initial,
+        ...wrapDefaults,
+        ...screenDefaults,
+        pattern: choice('pattern'),
+        paper: choice('paper'),
+        finish: choice('finish'),
+        style: choice('style'),
+      };
+      for (const [key, , min, max] of [...sliders, ...controls, ...screens]) {
         const v = Number(el(key).value);
         if (Number.isFinite(v)) p[key] = Math.round(Math.min(max, Math.max(min, v)));
       }

@@ -358,3 +358,21 @@ assert.deepEqual(rows(40), rows(80));
 assert.notDeepEqual(rows(40), rows(40, { curve: 100 }));
 assert.notDeepEqual(rows(60), rows(60, { squeeze: 50 }));
 console.log('Portrait wrap: layer order, visibility, lead, arc, direction and foreshortening passed');
+
+doc.activeLayers=[source];
+source.visible=true;
+await runFX(5);
+assert.deepEqual(sampled,[source.id]);
+assert.ok(written.bytes.some((n,i)=>i%4===3 && n>0));
+const {screenPixels,screenDefaults}=await import('../photoshop/screen.js');
+for(const pattern of [0,1,2]){
+  const rgba=Uint8Array.from({length:32*32*4},(_,i)=>i%4===3?255:90);
+  rgba[3]=0;
+  const settings={...screenDefaults,pattern};
+  const full=screenPixels(rgba,32,32,12,48,settings);
+  const half=screenPixels(rgba.slice(32*16*4),32,16,12,64,settings);
+  assert.equal(full[3],0);
+  assert.ok(full.some(v=>v>0));
+  assert.deepEqual(full.slice(32*16*4),half);
+}
+console.log('Portrait screen: alpha and document phase passed');

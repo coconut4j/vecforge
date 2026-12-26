@@ -1,4 +1,4 @@
-import { Gem, Type } from 'lucide-react';
+import { Gem, Type, Download, PanelsTopLeft } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Zap, Droplets, ScanLine, Search, Layers, ArrowUpRight, X, Sparkles } from 'lucide-react';
 import { GeneratorDefinition } from '../core/types';
@@ -135,20 +135,42 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     <div className="h-screen w-screen overflow-y-auto bg-zinc-950 text-zinc-100">
       <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8">
         <h1 className="text-2xl font-semibold tracking-tight mb-5">素材生成工作台</h1>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-9">
-          {[{label:'液态金属',detail:'矢量电镀与曲面反光',icon:Gem,open:()=>onEffects('metal')},
-          {label:'动态文字',detail:'波浪、旗帜、透视与残影',icon:Type,open:()=>onEffects('type')},
-          { label: '轮廓与破碎工坊', detail: '定向破碎、取色拖尾与轮廓扩散', icon: Zap, open: onOpenBurst },
-            { label: '液态玻璃工坊', detail: '背景折射、玻璃文字与分层导出', icon: Droplets, open: onOpenGlass },
-            { label: '图片外轮廓', detail: '从图片提取外边缘，导出 SVG', icon: ScanLine, open: onOpenOutline },
-            { label: '多层拼装台', detail: `组合素材与图层 · 当前 ${composerCount} 层`, icon: Layers, open: onOpenComposer }
-          ].map(({label, detail, icon: Icon, open}) => <button key={label} onClick={open}
-            className="group flex items-center gap-4 p-5 text-left rounded-xl border border-indigo-400/25 bg-indigo-950/40 hover:bg-indigo-950">
-            <Icon className="text-indigo-300" size={25}/>
+        <h2 className="mb-3 font-semibold">矢量生成 <span className="text-xs font-normal text-zinc-400 ml-2">从文字、形状和参数开始</span></h2>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+          {[
+            {label:'折面光带',detail:'双色切片与竞速腰线',icon:PanelsTopLeft,open:()=>onSelect('prismBand')},
+            {label:'液态金属',detail:'电镀字标与曲面反光',icon:Gem,open:()=>onEffects('metal')},
+            {label:'动态文字',detail:'波浪、透视与残影',icon:Type,open:()=>onEffects('type')},
+            {label:'多层拼装台',detail:`组合素材 · 当前 ${composerCount} 层`,icon:Layers,open:onOpenComposer},
+          ].map(({label,detail,icon:Icon,open})=><button key={label} onClick={open}
+            className="flex items-center gap-3 p-4 text-left rounded-xl border border-indigo-400/25 bg-indigo-950/40 hover:bg-indigo-950">
+            <Icon className="text-indigo-300" size={23}/>
             <div className="flex-1"><div className="font-semibold">{label}</div><div className="text-xs mt-1 text-zinc-400">{detail}</div></div>
-            <ArrowUpRight size={18} className="text-zinc-500 group-hover:text-white"/>
+            <ArrowUpRight size={16} className="text-zinc-500"/>
           </button>)}
         </div>
+        <section aria-label="Photoshop 离线脚本" className="mb-6">
+          <h2 className="mb-3 font-semibold">Photoshop 离线脚本 <span className="text-xs font-normal text-zinc-400 ml-2">处理已有图层与选区 · 下载 ZIP</span></h2>
+          <div className="grid lg:grid-cols-3 gap-3">
+            {[
+              {id:'Effects',name:'立绘与材质',info:'绕字、线描与网点、图像置换、金属和变形',url:new URL('../../photoshop/dist/VecForge-Effects-Offline.zip',import.meta.url).href},
+              {id:'Burst',name:'轮廓与破碎',info:'局部碎片、取色拖尾与双色轮廓扩散',url:new URL('../../photoshop/dist/VecForge-Burst-Offline.zip',import.meta.url).href},
+              {id:'Glass',name:'液态玻璃',info:'背景折射、磨砂与边缘高光',url:new URL('../../photoshop/dist/VecForge-Glass-Offline.zip',import.meta.url).href},
+            ].map(({id,name,info,url})=><a key={id} href={url} download={`VecForge-${id}-Offline.zip`}
+              className="flex items-center gap-3 rounded-xl border border-zinc-800 p-4 bg-zinc-900 hover:border-sky-400/60">
+              <div className="flex-1"><div className="font-semibold text-sm">{name}</div><div className="text-xs mt-1 text-zinc-400">{info}</div></div>
+              <Download size={18} className="text-sky-300"/>
+            </a>)}
+          </div>
+          <p className="mt-3 text-xs text-zinc-400">PS 25+ · RGB 8 位 · 解压后用「文件 → 脚本 → 浏览」运行 .psjs</p>
+          <details className="mt-3 text-sm text-zinc-400">
+            <summary className="cursor-pointer hover:text-white">在浏览器中处理已有图片</summary>
+            <div className="flex flex-wrap gap-4 mt-3">
+              {[{label:'图片外轮廓',icon:ScanLine,open:onOpenOutline},{label:'轮廓与破碎工坊',icon:Zap,open:onOpenBurst},{label:'液态玻璃工坊',icon:Droplets,open:onOpenGlass}].map(({label,icon:Icon,open})=>
+                <button key={label} onClick={open} className="inline-flex items-center gap-2 hover:text-white"><Icon size={16}/>{label}</button>)}
+            </div>
+          </details>
+        </section>
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-zinc-800 pt-6">
           <h2 className="text-xl font-semibold">素材库 <span className="text-sm font-normal text-zinc-500">{generators.length} 款</span></h2>
           <label className="flex items-center gap-2 bg-zinc-900 px-3 py-2 border border-zinc-800 rounded-lg">

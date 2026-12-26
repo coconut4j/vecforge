@@ -1,3 +1,4 @@
+import { prismBand } from './prismBand';
 import { pathOrnaments } from './pathOrnaments';
 import { seamlessTile } from './seamlessTile';
 import { foldStencil } from './foldStencil';
@@ -64,6 +65,7 @@ const frequent = [
   pixelStickerGenerator,
   pixelTypeGenerator,
   dashLineGenerator,
+  prismBand,
   pixelIconGenerator,
   dotMatrixGenerator,
   fakeCodeGenerator,
