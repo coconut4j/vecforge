@@ -4,6 +4,8 @@ import { downloadBlobFile } from '../core/exporter';
 import { blob, prepare } from '../burst/svg';
 import { initial, styles, finishes, deform, chrome, type Params } from './kernel';
 import { title, letters, metal, displacement, sheet, outline, W, H } from './vector';
+import { behind, defaults, portrait } from './behind';
+const racer = new URL('./racer.webp', import.meta.url).href;
 import '../glass/glass.css';
 
 export const names = { warp: '图像置换', metal: '液态金属', type: '动态文字' };
@@ -22,8 +24,7 @@ async function load(file: File, cover: boolean) {
     const c = sheet(),
       k = Math.min(1150 / img.width, 500 / img.height);
     if (cover) c.drawImage(img, 0, 0, W, H);
-    else
-      c.drawImage(img, (W - k * img.width) / 2, (H - k * img.height) / 2, k * img.width, k * img.height);
+    else c.drawImage(img, (W - k * img.width) / 2, (H - k * img.height) / 2, k * img.width, k * img.height);
     return c.getImageData(0, 0, W, H).data;
   } finally {
     URL.revokeObjectURL(url);
@@ -61,6 +62,42 @@ export function Effects({
   const [error, warn] = useState(''),
     [bg, tone] = useState('#10121c'),
     [custom, customFont] = useState('');
+  const [flow, setFlow] = useState(true);
+  const [opts, configure] = useState(defaults);
+  const [demo, setDemo] = useState<Awaited<ReturnType<typeof portrait>>>();
+  const [own, setOwn] = useState<typeof demo>();
+  const [visible, reveal] = useState(true);
+  const active = mode === 'warp' && flow;
+  const subject = own ?? demo;
+  useEffect(() => {
+    if (active && !subject) {
+      let live = true;
+      portrait(racer)
+        .then((value) => {
+          if (live) setDemo(value);
+        })
+        .catch(() => {
+          if (live) warn('示例加载失败，请上传透明立绘。');
+        });
+      return () => {
+        live = false;
+      };
+    }
+  }, [active, subject]);
+  const control = (key: keyof typeof defaults, label: string, min: number, max: number) => (
+    <label className="range">
+      {label}
+      <input
+        aria-label={label}
+        type="range"
+        min={min}
+        max={max}
+        value={opts[key]}
+        onChange={(e) => configure({ ...opts, [key]: +e.target.value })}
+      />
+      <output>{opts[key]}</output>
+    </label>
+  );
   const patch = (values: Partial<Params>) => set({ ...p, ...values });
   const upload = (label: string, accept: string, fn: (file: File) => Promise<void>) => (
     <label className="upload">
@@ -99,12 +136,12 @@ export function Effects({
     </label>
   );
   const d = useMemo(
-    () =>
-      mode === 'warp' ? '' : mode === 'metal' && logo ? logo : outline(letters(word, font, tracking)),
+    () => (mode === 'warp' ? '' : mode === 'metal' && logo ? logo : outline(letters(word, font, tracking))),
     [mode, word, font, tracking, logo],
   );
   const output = useMemo(() => {
     try {
+      if (active) return subject ? { svg: behind(subject, opts, ink) } : { message: '' };
       if (mode === 'type') return { svg: title(d, p, ink, accent, echo) };
       if (mode === 'metal' && !pixel) return { svg: metal(d, p) };
       if (mode === 'warp' && !photo) return { svg: displacement(p, map, raw, ink, count, mesh) };
@@ -120,7 +157,7 @@ export function Effects({
     } catch (e) {
       return { message: (e as Error).message };
     }
-  }, [mode, d, echo, p, pixel, photo, map, ink, accent, count, mesh, raw]);
+  }, [active, subject, opts, mode, d, echo, p, pixel, photo, map, ink, accent, count, mesh, raw]);
   const [preview, show] = useState('');
   useEffect(() => {
     let live = true,
@@ -149,6 +186,10 @@ export function Effects({
         await img.decode();
         const c = sheet(W * 2, H * 2);
         c.drawImage(img, 0, 0, W * 2, H * 2);
+        if (active && visible && subject) {
+          const { img, w, h } = subject;
+          c.drawImage(img, W - w + 2 * opts.offset, 2 * (H - h), 2 * w, 2 * h);
+        }
         canvas = c.canvas;
       }
       canvas?.toBlob((b) => (b ? downloadBlobFile(b, mode + '.png') : warn('导出失败')));
@@ -171,6 +212,8 @@ export function Effects({
           onClick={() => {
             set(settings(mode));
             warn('');
+            configure(defaults);
+            reveal(true);
             density(48);
             space(8);
             copies(4);
@@ -203,91 +246,177 @@ export function Effects({
           </div>
           <div className="stage">
             {preview && !output.message ? (
-              <img
-                alt={names[mode] + '预览'}
-                src={preview}
-                style={{ width: 'min(100cqw,184.21cqh)', background: bg, borderRadius: 12 }}
-              />
+              <div
+                style={{
+                  position: 'relative',
+                  width: 'min(100cqw,184.21cqh)',
+                  overflow: 'hidden',
+                  borderRadius: 12,
+                }}
+              >
+                <img
+                  alt={names[mode] + '预览'}
+                  src={preview}
+                  style={{ width: '100%', display: 'block', background: bg, borderRadius: 12 }}
+                />
+                {active && visible && subject && (
+                  <img
+                    alt="前景立绘"
+                    src={subject.preview}
+                    style={{
+                      position: 'absolute',
+                      bottom: 0,
+                      left: (opts.offset * 100) / W + '%',
+                      width: '100%',
+                    }}
+                  />
+                )}
+              </div>
             ) : (
               <p role="alert">{output.message || '处理中…'}</p>
             )}
           </div>
           <div className="tools">
-            <input
-              type="color"
-              aria-label="预览底色"
-              value={bg}
-              onChange={(e) => tone(e.target.value)}
-            />
+            <input type="color" aria-label="预览底色" value={bg} onChange={(e) => tone(e.target.value)} />
             <p>底色仅供预览 · {output.svg ? '矢量路径' : '像素渲染'}</p>
           </div>
         </section>
         <aside>
           {mode === 'warp' ? (
             <>
-              <h2>原图 A</h2>
               <div className="tools">
                 <button
-                  aria-pressed={!raw && !photo}
+                  aria-pressed={flow}
                   onClick={() => {
-                    vector('');
-                    image(undefined);
+                    setFlow(true);
+                    warn('');
                   }}
                 >
-                  线网
+                  立绘穿线
                 </button>
-                {upload('SVG 路径', '.svg', async (f) => {
-                  vector(await f.text());
-                  image(undefined);
-                })}
-                {upload('位图', 'image/*', async (f) => {
-                  image(await load(f, false));
-                  vector('');
-                })}
+                <button
+                  aria-pressed={!flow}
+                  onClick={() => {
+                    setFlow(false);
+                    warn('');
+                  }}
+                >
+                  亮度置换
+                </button>
               </div>
-              {!raw && !photo && (
+              {flow ? (
                 <>
-                  <label className="range">
-                    密度
-                    <input
-                      type="range"
-                      min={12}
-                      max={110}
-                      value={count}
-                      onChange={(e) => density(+e.target.value)}
-                    />
-                    <output>{count}</output>
-                  </label>
+                  <h2>前景立绘</h2>
+                  <div className="tools">
+                    {upload('上传立绘', 'image/png,image/webp', async (file) => {
+                      const url = URL.createObjectURL(file);
+                      try {
+                        setOwn(await portrait(url));
+                        reveal(true);
+                      } catch (e) {
+                        warn((e as Error).message);
+                      } finally {
+                        URL.revokeObjectURL(url);
+                      }
+                    })}
+                    <button
+                      onClick={() => {
+                        setOwn(undefined);
+                        reveal(true);
+                        warn('');
+                      }}
+                    >
+                      示例
+                    </button>
+                  </div>
+                  <p>使用透明 PNG / WebP，线条会沿人物轮廓弯曲。</p>
+                  {control('offset', '左右位置', -250, 250)}
+                  <h2>背景线条</h2>
+                  {control('bend', '弯曲量', -100, 120)}
+                  {control('reach', '影响范围', 100, 340)}
+                  {control('lines', '线条数量', 3, 64)}
+                  {control('width', '线宽', 1, 16)}
                   <div className="tools">
                     <input
-                      type="color"
                       aria-label="线色"
+                      type="color"
                       value={ink}
                       onChange={(e) => color(e.target.value)}
                     />
                     <label>
-                      <input type="checkbox" checked={mesh} onChange={(e) => grid(e.target.checked)} />{' '}
-                      交叉网格
+                      <input type="checkbox" checked={visible} onChange={(e) => reveal(e.target.checked)} />{' '}
+                      显示立绘
                     </label>
                   </div>
+                  <p>SVG 只含背景线。PNG 按当前显示导出，底色透明。</p>
                 </>
-              )}
-              <h2>置换图 B</h2>
-              <div className="tools">
-                <button aria-pressed={!map} onClick={() => drive(undefined)}>
-                  水波
-                </button>
-                {upload(map ? '更换置换图' : '上传置换图', 'image/*', async (f) =>
-                  drive(await load(f, true)),
-                )}
-              </div>
-              <p>{map ? '按亮度偏移，灰色中性，置换图铺满画布' : '水波中心在画布中央'}</p>
-              {slider('amount', '置换量', -90, 90)}
-              {slider('angle', '方向 °', -180, 180)}
-              {!map && (
+              ) : (
                 <>
-                  {slider('cycles', '圈数', 1, 12)}
-                  {slider('phase', '相位 °', 0, 360)}
+                  <h2>原图 A</h2>
+                  <div className="tools">
+                    <button
+                      aria-pressed={!raw && !photo}
+                      onClick={() => {
+                        vector('');
+                        image(undefined);
+                      }}
+                    >
+                      线网
+                    </button>
+                    {upload('SVG 路径', '.svg', async (f) => {
+                      vector(await f.text());
+                      image(undefined);
+                    })}
+                    {upload('位图', 'image/*', async (f) => {
+                      image(await load(f, false));
+                      vector('');
+                    })}
+                  </div>
+                  {!raw && !photo && (
+                    <>
+                      <label className="range">
+                        密度
+                        <input
+                          type="range"
+                          min={12}
+                          max={110}
+                          value={count}
+                          onChange={(e) => density(+e.target.value)}
+                        />
+                        <output>{count}</output>
+                      </label>
+                      <div className="tools">
+                        <input
+                          type="color"
+                          aria-label="线色"
+                          value={ink}
+                          onChange={(e) => color(e.target.value)}
+                        />
+                        <label>
+                          <input type="checkbox" checked={mesh} onChange={(e) => grid(e.target.checked)} />{' '}
+                          交叉网格
+                        </label>
+                      </div>
+                    </>
+                  )}
+                  <h2>置换图 B</h2>
+                  <div className="tools">
+                    <button aria-pressed={!map} onClick={() => drive(undefined)}>
+                      水波
+                    </button>
+                    {upload(map ? '更换置换图' : '上传置换图', 'image/*', async (f) =>
+                      drive(await load(f, true)),
+                    )}
+                  </div>
+                  <p>{map ? '按亮度偏移，灰色中性，置换图铺满画布' : '水波中心在画布中央'}</p>
+                  {slider('amount', '置换量', -90, 90)}
+                  {slider('angle', '方向 °', -180, 180)}
+                  {!map && (
+                    <>
+                      {slider('cycles', '圈数', 1, 12)}
+                      {slider('phase', '相位 °', 0, 360)}
+                    </>
+                  )}
                 </>
               )}
             </>
@@ -416,11 +545,8 @@ export function Effects({
           <footer>
             {error && <p role="alert">{error}</p>}
             {output.svg ? (
-              <button
-                className="save"
-                onClick={() => downloadBlobFile(blob(output.svg!), mode + '.svg')}
-              >
-                导出 SVG
+              <button className="save" onClick={() => downloadBlobFile(blob(output.svg!), mode + '.svg')}>
+                {active ? '导出背景线 SVG' : '导出 SVG'}
               </button>
             ) : (
               <p>像素模式仅导出 PNG</p>
