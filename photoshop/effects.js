@@ -1,9 +1,65 @@
+import { interact, interactionDefaults, passes, tints } from './interaction';
 import { screenPixels, screenDefaults } from './screen';
 import { pair, wrapStrip, wrapDefaults } from './wrap';
 import { chrome, deform, initial, styles, finishes } from '../src/effects/kernel';
 import { readPixels, writePixels } from './engine';
 const { app, core, constants } = require('photoshop');
-const names = ['水波置换', 'MAP 图层置换', '液态金属', '动态文字', '立绘绕字', '线描与网点'];
+const names = ['水波置换', 'MAP 图层置换', '液态金属', '动态文字', '立绘绕字', '线描与网点', '人物与背景'];
+
+async function composite(ctx, doc, p) {
+  const { front, source } = pair(doc);
+  if (!source.visible) throw Error('请显示下层背景。');
+  const selection = doc.selection?.bounds;
+  const bounds = [front, source].map((l) => l.boundsNoEffects || l.bounds);
+  const pad = selection ? 2 * p.reachPx + 4 : 0;
+  const area = {
+    left: Math.max(0, Math.floor(selection ? selection.left - pad : Math.min(...bounds.map((b) => b.left)))),
+    top: Math.max(0, Math.floor(selection ? selection.top - pad : Math.min(...bounds.map((b) => b.top)))),
+    right: Math.min(
+      doc.width,
+      Math.ceil(selection ? selection.right + pad : Math.max(...bounds.map((b) => b.right))),
+    ),
+    bottom: Math.min(
+      doc.height,
+      Math.ceil(selection ? selection.bottom + pad : Math.max(...bounds.map((b) => b.bottom))),
+    ),
+  };
+  // A large opaque backing layer need not force a full-document read.
+  const cropped = !selection && (area.right - area.left) * (area.bottom - area.top) > 24000000;
+  if (cropped) {
+    const margin = 2 * p.reachPx + 4;
+    area.left = Math.max(area.left, Math.floor(bounds[0].left) - margin);
+    area.top = Math.max(area.top, Math.floor(bounds[0].top) - margin);
+    area.right = Math.min(area.right, Math.ceil(bounds[0].right) + margin);
+    area.bottom = Math.min(area.bottom, Math.ceil(bounds[0].bottom) + margin);
+  }
+  const w = area.right - area.left,
+    h = area.bottom - area.top;
+  if (w <= 0 || h <= 0 || w * h > 24000000)
+    throw Error('处理区域需在画布内，含边距不超过 2400 万像素。请缩小选区。');
+  const bg = await readPixels(doc, false, area, source.id);
+  const fg = await readPixels(doc, false, area, front.id);
+  const mask = selection ? await readPixels(doc, true, area, undefined, true) : null;
+  if (ctx.isCancelled) return;
+  const result = interact(bg, fg, w, h, p, mask);
+  let transparent = false,
+    content = false;
+  for (let i = 0; i < w * h; i++) {
+    if (mask && !mask[i]) continue;
+    if (fg[4 * i + 3]) content = true;
+    if (bg[4 * i + 3] < 255 || result[4 * i + 3] < (mask ? mask[i] : 255)) transparent = true;
+  }
+  if (!content) throw Error('选区内没有人物，请让选区覆盖人物边缘。');
+  if ((mask || cropped) && transparent) throw Error('局部合成需要不透明背景，请补齐下层底色或缩小选区。');
+  if (ctx.isCancelled) return;
+  await writePixels(ctx, doc, area, result, 'VecForge · 人物与背景 · ' + passes[p.pass], async (layer) => {
+    await layer.move(front, constants.ElementPlacement.PLACEBEFORE);
+    if (transparent) {
+      front.visible = false;
+      source.visible = false;
+    }
+  });
+}
 
 async function apply(ctx, mode, p) {
   const doc = app.activeDocument,
@@ -11,6 +67,7 @@ async function apply(ctx, mode, p) {
     layer = layers?.source ?? doc.activeLayers[0];
   if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
     throw Error('请使用 RGB 8 位文档。');
+  if (mode === 6) return composite(ctx, doc, p);
   if (!layer) throw Error('请选择原图层。');
   const selection = doc.selection?.bounds;
   const b = selection || layer.boundsNoEffects || layer.bounds;
@@ -88,6 +145,19 @@ export async function openEffects() {
   try {
     if (!app.documents.length) throw Error('请先打开文档。');
     dialog = document.createElement('dialog');
+    const recipes = [
+      ['轻柔', { reachPx: 95, sun: -135, glow: 40, cast: 34, drift: 12, bleed: 25 }],
+      ['竞速', { reachPx: 195, sun: -135, glow: 98, cast: 79, drift: 56, bleed: 73 }],
+      ['下沉', { reachPx: 165, sun: -45, glow: 75, cast: 60, drift: -42, bleed: 50 }],
+    ];
+    const interaction = [
+      ['reachPx', '影响范围 px', 5, 1200],
+      ['sun', '光源方向 °', -180, 180],
+      ['glow', '轮廓光 %', 0, 100],
+      ['cast', '投影 %', 0, 100],
+      ['drift', '背景弯曲 % · 正上负下', -90, 90],
+      ['bleed', '边缘融合 %', 0, 100],
+    ];
     const screens = [
       ['pitch', '间距 px', 3, 150],
       ['tilt', '角度 °', -90, 90],
@@ -118,9 +188,18 @@ export async function openEffects() {
         .join('');
     dialog.innerHTML =
       '<sp-heading size="S">VecForge · 变形与材质</sp-heading>' +
-      group('mode', [names[4], names[5], ...names.slice(0, 4)]) +
-      '<div style="height:340px;width:410px;overflow:auto">' +
-      '<div id="wrapPanel"><sp-body>上层 B 透明立绘，下层 A 文字或图案。选 A 或同时选中两层。百分比以 A 高度为准。</sp-body>' +
+      group('mode', [names[6], names[4], names[5], ...names.slice(0, 4)]) +
+      '<div style="height:300px;width:410px;overflow:auto">' +
+      '<div id="interactionPanel"><sp-body>上层透明人物，下层背景。选中背景或同时选中相邻两层。综合模式叠加三种效果。</sp-body>' +
+      '<div style="display:flex">' +
+      recipes.map(([name], i) => `<sp-button id="recipe${i}">${name}</sp-button>`).join('') +
+      '</div>' +
+      group('pass', passes) +
+      '<sp-body>轮廓光颜色</sp-body>' +
+      group('tint', tints) +
+      render(interaction, interactionDefaults) +
+      '</div>' +
+      '<div id="wrapPanel" style="display:none"><sp-body>上层 B 透明立绘，下层 A 文字或图案。选 A 或同时选中两层。百分比以 A 高度为准。</sp-body>' +
       render(controls, wrapDefaults) +
       '<sp-body>无选区时自动隐藏原 A。有选区时保留原 A 可见。</sp-body></div>' +
       '<div id="screenPanel" style="display:none"><sp-body>选中立绘或照片。生成透明纹理后，隐藏原图查看。</sp-body>' +
@@ -144,8 +223,14 @@ export async function openEffects() {
           .find((r) => r.checked)
           ?.getAttribute('value') || 0,
       );
+    recipes.forEach(([, settings], i) => {
+      el('recipe' + i).addEventListener?.('click', () => {
+        for (const [key, value] of Object.entries(settings)) el(key).value = value;
+      });
+    });
     el('mode').addEventListener?.('change', () => {
       const mode = choice('mode');
+      el('interactionPanel').style.display = mode === 6 ? 'block' : 'none';
       el('wrapPanel').style.display = mode === 4 ? 'block' : 'none';
       el('screenPanel').style.display = mode === 5 ? 'block' : 'none';
       el('classicPanel').style.display = mode >= 4 ? 'none' : 'block';
@@ -157,12 +242,15 @@ export async function openEffects() {
         ...initial,
         ...wrapDefaults,
         ...screenDefaults,
+        ...interactionDefaults,
+        pass: choice('pass'),
+        tint: choice('tint'),
         pattern: choice('pattern'),
         paper: choice('paper'),
         finish: choice('finish'),
         style: choice('style'),
       };
-      for (const [key, , min, max] of [...sliders, ...controls, ...screens]) {
+      for (const [key, , min, max] of [...sliders, ...controls, ...screens, ...interaction]) {
         const v = Number(el(key).value);
         if (Number.isFinite(v)) p[key] = Math.round(Math.min(max, Math.max(min, v)));
       }

@@ -135,12 +135,13 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     <div className="h-screen w-screen overflow-y-auto bg-zinc-950 text-zinc-100">
       <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8">
         <h1 className="text-2xl font-semibold tracking-tight mb-5">素材生成工作台</h1>
-        <h2 className="mb-3 font-semibold">矢量生成 <span className="text-xs font-normal text-zinc-400 ml-2">从文字、形状和参数开始</span></h2>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        <h2 className="mb-3 font-semibold">网页工坊 <span className="text-xs font-normal text-zinc-400 ml-2">矢量生成与素材处理</span></h2>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 mb-6">
           {[
             {label:'折面光带',detail:'双色切片与竞速腰线',icon:PanelsTopLeft,open:()=>onSelect('prismBand')},
             {label:'液态金属',detail:'电镀字标与曲面反光',icon:Gem,open:()=>onEffects('metal')},
             {label:'动态文字',detail:'波浪、透视与残影',icon:Type,open:()=>onEffects('type')},
+            {label:'轮廓与破碎工坊',detail:'SVG / PNG 破碎与拖尾',icon:Zap,open:onOpenBurst},
             {label:'多层拼装台',detail:`组合素材 · 当前 ${composerCount} 层`,icon:Layers,open:onOpenComposer},
           ].map(({label,detail,icon:Icon,open})=><button key={label} onClick={open}
             className="flex items-center gap-3 p-4 text-left rounded-xl border border-indigo-400/25 bg-indigo-950/40 hover:bg-indigo-950">
@@ -153,7 +154,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           <h2 className="mb-3 font-semibold">Photoshop 离线脚本 <span className="text-xs font-normal text-zinc-400 ml-2">处理已有图层与选区 · 下载 ZIP</span></h2>
           <div className="grid lg:grid-cols-3 gap-3">
             {[
-              {id:'Effects',name:'立绘与材质',info:'绕字、线描与网点、图像置换、金属和变形',url:new URL('../../photoshop/dist/VecForge-Effects-Offline.zip',import.meta.url).href},
+              {id:'Effects',name:'立绘与材质',info:'人物光影、背景扭曲、边缘融合、绕字与网点',url:new URL('../../photoshop/dist/VecForge-Effects-Offline.zip',import.meta.url).href},
               {id:'Burst',name:'轮廓与破碎',info:'局部碎片、取色拖尾与双色轮廓扩散',url:new URL('../../photoshop/dist/VecForge-Burst-Offline.zip',import.meta.url).href},
               {id:'Glass',name:'液态玻璃',info:'背景折射、磨砂与边缘高光',url:new URL('../../photoshop/dist/VecForge-Glass-Offline.zip',import.meta.url).href},
             ].map(({id,name,info,url})=><a key={id} href={url} download={`VecForge-${id}-Offline.zip`}
@@ -166,7 +167,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           <details className="mt-3 text-sm text-zinc-400">
             <summary className="cursor-pointer hover:text-white">在浏览器中处理已有图片</summary>
             <div className="flex flex-wrap gap-4 mt-3">
-              {[{label:'图片外轮廓',icon:ScanLine,open:onOpenOutline},{label:'轮廓与破碎工坊',icon:Zap,open:onOpenBurst},{label:'液态玻璃工坊',icon:Droplets,open:onOpenGlass}].map(({label,icon:Icon,open})=>
+              {[{label:'图片外轮廓',icon:ScanLine,open:onOpenOutline},{label:'液态玻璃工坊',icon:Droplets,open:onOpenGlass}].map(({label,icon:Icon,open})=>
                 <button key={label} onClick={open} className="inline-flex items-center gap-2 hover:text-white"><Icon size={16}/>{label}</button>)}
             </div>
           </details>

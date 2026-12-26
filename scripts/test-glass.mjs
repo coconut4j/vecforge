@@ -359,20 +359,69 @@ assert.notDeepEqual(rows(40), rows(40, { curve: 100 }));
 assert.notDeepEqual(rows(60), rows(60, { squeeze: 50 }));
 console.log('Portrait wrap: layer order, visibility, lead, arc, direction and foreshortening passed');
 
-doc.activeLayers=[source];
-source.visible=true;
+doc.activeLayers = [source];
+source.visible = true;
 await runFX(5);
-assert.deepEqual(sampled,[source.id]);
-assert.ok(written.bytes.some((n,i)=>i%4===3 && n>0));
-const {screenPixels,screenDefaults}=await import('../photoshop/screen.js');
-for(const pattern of [0,1,2]){
-  const rgba=Uint8Array.from({length:32*32*4},(_,i)=>i%4===3?255:90);
-  rgba[3]=0;
-  const settings={...screenDefaults,pattern};
-  const full=screenPixels(rgba,32,32,12,48,settings);
-  const half=screenPixels(rgba.slice(32*16*4),32,16,12,64,settings);
-  assert.equal(full[3],0);
-  assert.ok(full.some(v=>v>0));
-  assert.deepEqual(full.slice(32*16*4),half);
+assert.deepEqual(sampled, [source.id]);
+assert.ok(written.bytes.some((n, i) => i % 4 === 3 && n > 0));
+const { screenPixels, screenDefaults } = await import('../photoshop/screen.js');
+for (const pattern of [0, 1, 2]) {
+  const rgba = Uint8Array.from({ length: 32 * 32 * 4 }, (_, i) => (i % 4 === 3 ? 255 : 90));
+  rgba[3] = 0;
+  const settings = { ...screenDefaults, pattern };
+  const full = screenPixels(rgba, 32, 32, 12, 48, settings);
+  const half = screenPixels(rgba.slice(32 * 16 * 4), 32, 16, 12, 64, settings);
+  assert.equal(full[3], 0);
+  assert.ok(full.some((v) => v > 0));
+  assert.deepEqual(full.slice(32 * 16 * 4), half);
 }
 console.log('Portrait screen: alpha and document phase passed');
+
+const { interact, interactionDefaults } = await import('../photoshop/interaction.js');
+front.boundsNoEffects = source.boundsNoEffects;
+ps.constants.ElementPlacement.PLACEBEFORE = 'before';
+placed = false;
+doc.createLayer = () => ({
+  id: 42,
+  move(l, where) {
+    assert.equal(l.id, front.id);
+    assert.equal(where, 'before');
+    placed = true;
+  },
+});
+await runFX(6);
+assert.ok(placed && !source.visible && !front.visible);
+const base = new Uint8Array(100 * 100 * 4),
+  person = new Uint8Array(base.length);
+for (let i = 0; i < 10000; i++) {
+  base.set([10, 20, Math.floor(i / 100) * 2, 255], 4 * i);
+  if (i % 100 >= 35 && i % 100 < 65) person.set([180, 130, 50, 255], 4 * i);
+}
+const renderPass = (pass, mask) =>
+  interact(base, person, 100, 100, { ...interactionDefaults, pass, reachPx: 20 }, mask);
+const [all, light, warp, blend] = [0, 1, 2, 3].map((i) => renderPass(i));
+const pixel = (data, x) => Array.from(data.slice((5000 + x) * 4, (5001 + x) * 4));
+for (const data of [all, light, warp, blend]) assert.deepEqual(pixel(data, 0), pixel(base, 0));
+assert.ok(pixel(light, 35)[0] > 180);
+assert.ok(pixel(light, 66)[2] < 100);
+assert.ok(pixel(warp, 32)[2] > 100);
+assert.deepEqual(pixel(warp, 35), pixel(person, 35));
+assert.ok(pixel(blend, 35)[0] < 180);
+assert.deepEqual(pixel(blend, 32), pixel(base, 32));
+assert.equal(renderPass(0, new Uint8Array(10000).fill(128))[3], 128);
+console.log('Portrait interaction: layer order, rim, cast shadow, distortion, colour and mask passed');
+front.visible = source.visible = true;
+source.boundsNoEffects = { left: 0, top: 0, right: 47244, bottom: 18898 };
+const readPair = ps.imaging.getPixels;
+ps.imaging.getPixels = (options) => {
+  const b = options.sourceBounds;
+  const w = b.right - b.left,
+    h = b.bottom - b.top;
+  assert.ok(w < 1000 && h < 1000 && b.left > 39000);
+  if (options.layerID === front.id) return readPair(options);
+  return image(w, h, 4, new Uint8Array(w * h * 4).fill(255), b.left, b.top);
+};
+await runFX(6);
+assert.ok(source.visible && front.visible && written.left > 39000);
+assert.deepEqual(pixel(warp, 99), pixel(base, 99));
+console.log('Portrait interaction: cropped large background and original visibility passed');
