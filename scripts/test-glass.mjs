@@ -146,3 +146,51 @@ const notices = [];
 vm.runInNewContext(lite, { app: { documents: [] }, alert: (msg) => notices.push(msg) });
 assert.equal(notices.length, 1);
 console.log('Offline scripts passed: dialog, cancel, selection render, no-document handling');
+
+// Large documents must read only the padded region and preserve the document origin.
+ps.app.documents = [{}];
+const doc = ps.app.activeDocument;
+Object.assign(doc, {
+  width: 47244,
+  height: 18898,
+  selection: { bounds: { left: 40100, top: 12000, right: 40200, bottom: 12100 } },
+});
+const reads = [];
+ps.imaging.getSelection = ({ sourceBounds }) => {
+  reads.push(sourceBounds);
+  return image(100, 100, 1, new Uint8Array(10000).fill(255), 40100, 12000);
+};
+ps.imaging.getPixels = ({ sourceBounds: b }) => {
+  reads.push(b);
+  const width = b.right - b.left,
+    height = b.bottom - b.top;
+  if (width * height > 50000) throw Error('unexpected full read');
+  return image(width, height, 3, new Uint8Array(width * height * 3), b.left, b.top);
+};
+let written;
+ps.imaging.putPixels = ({ targetBounds, imageData }) => {
+  written = { ...targetBounds, width: imageData.width, bytes: imageData.getData() };
+};
+await launch('layer');
+assert.equal(reads.length, 2);
+assert.deepEqual({ ...reads[0] }, { left: 40073, top: 11973, right: 40227, bottom: 12127 });
+assert.deepEqual({ ...reads[1] }, { ...reads[0] });
+assert.equal(written.left, 40073);
+assert.equal(written.top, 11973);
+assert.equal(written.bytes[(77 * written.width + 77) * 4 + 3], 255);
+doc.selection.bounds = { left: 0, top: 0, right: 5000, bottom: 5000 };
+await launch('layer');
+assert.match(alerts.at(-1), /2400 万/);
+assert.equal(reads.length, 2);
+shape = 'pill';
+doc.width = 6000;
+doc.height = 4000;
+ps.imaging.getPixels = () => {
+  throw Error('boundary accepted');
+};
+await launch('layer');
+assert.match(alerts.at(-1), /boundary accepted/);
+doc.height++;
+await launch('layer');
+assert.match(alerts.at(-1), /2400 万/);
+console.log('24 MP boundary and cropped 47244 px document passed');

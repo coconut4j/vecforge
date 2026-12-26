@@ -3,9 +3,41 @@ const { app, core, imaging, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
 const sRGB = 'sRGB IEC61966-2.1';
 
-async function readPixels(doc, selection) {
-  const { width: w, height: h } = doc;
-  const options = { documentID: doc.id, sourceBounds: { left: 0, top: 0, right: w, bottom: h } };
+const pixelLimit = 24_000_000;
+function region(doc, shape, pass, p) {
+  const { width, height } = doc;
+  if (width * height <= pixelLimit) return { left: 0, top: 0, right: width, bottom: height };
+  if (shape !== 'selection') throw Error('整图超过 2400 万像素，请画局部选区并选择「当前选区」。');
+  const bounds = doc.selection?.bounds;
+  if (!bounds) throw Error('请先建立局部选区。大图选区需要 Photoshop 25.0 或更高版本。');
+  const left = Math.max(0, Math.floor(bounds.left)),
+    top = Math.max(0, Math.floor(bounds.top));
+  const right = Math.min(width, Math.ceil(bounds.right)),
+    bottom = Math.min(height, Math.ceil(bounds.bottom));
+  const scale = Math.min(right - left, bottom - top);
+  if (!(scale > 0)) throw Error('选区需要位于画布内。');
+  // Include displaced samples, two blur passes and shadow falloff.
+  const warp = Math.abs(p.bend) * (1 + p.dispersion) + 2 * p.frost;
+  const margin = pass === 'rim' ? 0.01 : Math.max(warp, p.shadow ? 0.23 : 0.01);
+  const pad = Math.ceil(scale * margin) + 4;
+  const area = {
+    left: Math.max(0, left - pad),
+    top: Math.max(0, top - pad),
+    right: Math.min(width, right + pad),
+    bottom: Math.min(height, bottom + pad),
+  };
+  const w = area.right - area.left,
+    h = area.bottom - area.top;
+  if (w * h > pixelLimit)
+    throw Error('选区含效果边距为 ' + w + ' × ' + h + '，超过 2400 万像素，请缩小选区。');
+  return { ...area, scale };
+}
+
+async function readPixels(doc, selection, area) {
+  const { left: x0, top: y0, right, bottom } = area;
+  const w = right - x0,
+    h = bottom - y0;
+  const options = { documentID: doc.id, sourceBounds: { left: x0, top: y0, right, bottom } };
   const result = selection
     ? await imaging.getSelection(options)
     : await imaging.getPixels({
@@ -30,7 +62,7 @@ async function readPixels(doc, selection) {
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * n,
-          j = (top + y) * w + left + x;
+          j = (top - y0 + y) * w + left - x0 + x;
         if (selection) {
           out[j] = data[i];
           if (data[i] >= 128) inside = true;
@@ -50,19 +82,19 @@ async function readPixels(doc, selection) {
 
 async function generate(ctx, pass, shape, p) {
   if (!app.documents.length) throw Error('请先打开文档。');
-  const doc = app.activeDocument,
-    w = doc.width,
-    h = doc.height;
+  const doc = app.activeDocument;
   if (
     doc.mode !== constants.DocumentMode.RGB ||
     doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT
   )
     throw Error('请使用 RGB、8 位/通道的文档。');
-  if (w * h > 12000000) throw Error('超过 1200 万像素，请先缩小文档副本。');
-  const mask = shape === 'selection' ? await readPixels(doc, true) : undefined;
-  const src = pass === 'layer' ? await readPixels(doc, false) : new Uint8Array(w * h * 4);
+  const area = region(doc, shape, pass, p);
+  const w = area.right - area.left,
+    h = area.bottom - area.top;
+  const mask = shape === 'selection' ? await readPixels(doc, true, area) : undefined;
+  const src = pass === 'layer' ? await readPixels(doc, false, area) : new Uint8Array(0);
   if (ctx.isCancelled) return;
-  const rgba = render(src, w, h, field(w, h, p, shape, mask), p, pass);
+  const rgba = render(src, w, h, field(w, h, p, shape, mask), p, pass, area.scale);
   if (ctx.isCancelled) return;
   const data = await imaging.createImageDataFromBuffer(new Uint8Array(rgba.buffer), {
     width: w,
@@ -82,7 +114,7 @@ async function generate(ctx, pass, shape, p) {
         documentID: doc.id,
         layerID: layer.id,
         imageData: data,
-        targetBounds: { left: 0, top: 0 },
+        targetBounds: { left: area.left, top: area.top },
         replace: true,
         commandName: name,
       });

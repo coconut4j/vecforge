@@ -110,10 +110,10 @@ export function render(
   f: Float32Array,
   p: Optics,
   pass: Pass,
+  scale = Math.min(w, h),
 ) {
   const pixels = w * h,
-    out = new Uint8ClampedArray(pixels * 4),
-    scale = Math.min(w, h);
+    out = new Uint8ClampedArray(pixels * 4);
   const depth = Math.max(1, p.depth * scale),
     angle = (p.light * Math.PI) / 180;
   const lx = Math.cos(angle),
@@ -183,6 +183,11 @@ export function render(
     const shade = 0.36 * t * t,
       alpha = 1 - (1 - shade) * (1 - p.density) * (1 - shine);
     for (let c = 0; c < 3; c++) {
+      const coat = tint[c] * p.density * (1 - shine) + 255 * shine;
+      if (pass === 'rim') {
+        out[k + c] = coat / Math.max(0.0001, alpha);
+        continue;
+      }
       const warp = shift * (1 + (c - 1) * p.dispersion);
       const u = clip(x - nx * warp, w - 1),
         v = clip(y - ny * warp, h - 1);
@@ -196,14 +201,9 @@ export function render(
       const sample =
         ((1 - dx) * bg[l] + dx * bg[l + right]) * (1 - dy) +
         ((1 - dx) * bg[l + down] + dx * bg[l + down + right]) * dy;
-      const coat = tint[c] * p.density * (1 - shine) + 255 * shine;
       const glass = sample * (1 - alpha) + coat;
       out[k + c] =
-        pass === 'rim'
-          ? coat / Math.max(0.0001, alpha)
-          : pass === 'layer'
-            ? (glass * a) / (a + shadow)
-            : glass * a + src[k + c] * (1 - a - shadow);
+        pass === 'layer' ? (glass * a) / (a + shadow) : glass * a + src[k + c] * (1 - a - shadow);
     }
     out[k + 3] = pass === 'rim' ? 255 * alpha * a : pass === 'layer' ? 255 * (a + shadow) : 255;
   }
