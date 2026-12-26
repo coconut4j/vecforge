@@ -7,9 +7,10 @@ const styles = [
 
 export function FadeStyleControl({ params, onChange }: {
   params: Record<string, any>;
-  onChange: (key: string, value: string) => void;
+  onChange: (patch: Record<string, string>) => void;
 }) {
-  const render = params._fadeRender ?? 'mask';
+  const enabled = !!params._fadeMode && params._fadeMode !== 'none';
+  const render = enabled ? params._fadeRender ?? 'mask' : undefined;
   const linear = params._fadeMode === 'linear';
   const direction = params._fadeItemDirection ?? 'reverse';
   const choices = linear
@@ -23,16 +24,22 @@ export function FadeStyleControl({ params, onChange }: {
       <div className="flex gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
         {styles.map(([id, label]) => (
           <button key={id} type="button" className={button(render === id)}
-            onClick={() => onChange('_fadeRender', id)}>{label}</button>
+            aria-pressed={render === id}
+            onClick={() => onChange(enabled
+              ? { _fadeRender: id }
+              : { _fadeRender: id, _fadeMode: 'linear' }
+            )}>{label}</button>
         ))}
       </div>
-      <p className="text-[11px] text-zinc-400">{styles.find(([id]) => id === render)?.[2]}</p>
+      <p className="text-[11px] text-zinc-400">{enabled
+        ? styles.find(([id]) => id === render)?.[2]
+        : '点「逐个渐变」，让每条线、每个图案独立渐隐。'}</p>
       {render === 'itemGradient' && (linear || params._fadeMode === 'bilateral') && (
         <div className="flex gap-1 bg-zinc-950 rounded-lg p-0.5">
           {choices.map(([id, label]) => (
             <button key={id} type="button"
               className={button(id === direction || (!linear && id === 'reverse' && direction === 'forward'))}
-              onClick={() => onChange('_fadeItemDirection', id)}>{label}</button>
+              onClick={() => onChange({ _fadeItemDirection: id })}>{label}</button>
           ))}
         </div>
       )}

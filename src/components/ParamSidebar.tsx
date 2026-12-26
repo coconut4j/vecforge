@@ -435,6 +435,164 @@ export const ParamSidebar: React.FC<ParamSidebarProps> = ({
           </div>
         </div>
 
+        {/* Fade controls */}
+        {(() => {
+          const fadeMode = (params._fadeMode || 'none') as SceneFadeMode;
+          const fadeRender = (params._fadeRender || 'mask') as SceneFadeRenderStyle;
+          const fadeAngle = params._fadeAngle ?? 90;
+          const fadeStart = params._fadeStart ?? 25;
+          const fadeMin = params._fadeMinOpacity ?? 0;
+
+          return (
+            <div
+              className={`p-2.5 rounded-xl border transition-colors space-y-2.5 ${
+                fadeMode !== 'none'
+                  ? 'bg-indigo-950/25 border-indigo-500/40'
+                  : 'bg-zinc-950/60 border-zinc-800/90'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                  <Blend className="w-3.5 h-3.5 text-sky-400" />
+                  <span>渐隐与渐变</span>
+                </div>
+                {fadeMode !== 'none' && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeParam('_fadeMode', 'none')}
+                    className="text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                  >
+                    关闭渐隐
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-5 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800/90">
+                {(
+                  [
+                    { id: 'none', label: '关闭' },
+                    { id: 'linear', label: '单向' },
+                    { id: 'bilateral', label: '两端' },
+                    { id: 'radial', label: '四周' },
+                    { id: 'radialHollow', label: '镂空' },
+                  ] as const
+                ).map((m) => {
+                  const active = fadeMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onChangeParam('_fadeMode', m.id)}
+                      className={`py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
+                        active
+                          ? 'bg-indigo-500 text-white shadow-sm'
+                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <FadeStyleControl params={params} onChange={patch => {
+                for (const [key, value] of Object.entries(patch)) onChangeParam(key, value);
+              }} />
+              {fadeMode !== 'none' && (
+                <div className="space-y-2.5 pt-1">
+                  {(fadeMode === 'linear' || fadeMode === 'bilateral') &&
+                    (fadeRender !== 'itemGradient' || params._fadeItemDirection === 'angle') && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-zinc-400">
+                          {fadeMode === 'linear' ? '单向渐隐朝向' : '两端渐隐轴向'}
+                        </span>
+                        <span className="font-mono text-zinc-300">{fadeAngle}°</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {(fadeMode === 'linear'
+                          ? [
+                              { label: '↓ 向下', deg: 90 },
+                              { label: '↑ 向上', deg: -90 },
+                              { label: '→ 向右', deg: 0 },
+                              { label: '← 向左', deg: 180 },
+                              { label: '↘ 右下', deg: 45 },
+                              { label: '↖ 左上', deg: -135 },
+                            ]
+                          : [
+                              { label: '↔ 左右两端', deg: 0 },
+                              { label: '↕ 上下两端', deg: 90 },
+                              { label: '⤡ 斜向两端', deg: 45 },
+                              { label: '⤢ 反斜两端', deg: -45 },
+                            ]
+                        ).map((dir) => (
+                          <button
+                            key={dir.label}
+                            type="button"
+                            onClick={() => onChangeParam('_fadeAngle', dir.deg)}
+                            className={`px-2 py-0.5 rounded text-[11px] border transition-colors cursor-pointer ${
+                              fadeAngle === dir.deg
+                                ? 'bg-indigo-500/25 border-indigo-500 text-indigo-200'
+                                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            {dir.label}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={5}
+                        value={fadeAngle}
+                        onChange={(e) => onChangeParam('_fadeAngle', Number(e.target.value))}
+                        className="w-full block"
+                      />
+                    </div>
+                  )}
+
+                  {/* Solid Core Start Ratio */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-zinc-400">
+                        {fadeMode === 'radialHollow' ? '中心镂空半径' : '清晰保留区占比'}
+                      </span>
+                      <span className="font-mono text-zinc-300">{fadeStart}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={80}
+                      step={5}
+                      value={fadeStart}
+                      onChange={(e) => onChangeParam('_fadeStart', Number(e.target.value))}
+                      className="w-full block"
+                    />
+                  </div>
+
+                  {/* Minimum Tail Opacity */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-zinc-400">消散末端保留透明度</span>
+                      <span className="font-mono text-zinc-300">{fadeMin}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={50}
+                      step={5}
+                      value={fadeMin}
+                      onChange={(e) => onChangeParam('_fadeMinOpacity', Number(e.target.value))}
+                      className="w-full block"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Built-in + User Saved Presets */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
@@ -536,162 +694,6 @@ export const ParamSidebar: React.FC<ParamSidebarProps> = ({
             ))}
           </div>
         )}
-
-        {/* Universal Fade & Vignette Dissolve Engine (works across all 32 generators!) */}
-        {(() => {
-          const fadeMode = (params._fadeMode || 'none') as SceneFadeMode;
-          const fadeRender = (params._fadeRender || 'mask') as SceneFadeRenderStyle;
-          const fadeAngle = params._fadeAngle ?? 90;
-          const fadeStart = params._fadeStart ?? 25;
-          const fadeMin = params._fadeMinOpacity ?? 0;
-
-          return (
-            <div
-              className={`p-2.5 rounded-xl border transition-colors space-y-2.5 ${
-                fadeMode !== 'none'
-                  ? 'bg-indigo-950/25 border-indigo-500/40'
-                  : 'bg-zinc-950/60 border-zinc-800/90'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
-                  <Blend className="w-3.5 h-3.5 text-sky-400" />
-                  <span>渐隐与边缘消散</span>
-                </div>
-                {fadeMode !== 'none' && (
-                  <button
-                    type="button"
-                    onClick={() => onChangeParam('_fadeMode', 'none')}
-                    className="text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
-                  >
-                    关闭渐隐
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-5 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800/90">
-                {(
-                  [
-                    { id: 'none', label: '关闭' },
-                    { id: 'linear', label: '单向' },
-                    { id: 'bilateral', label: '两端' },
-                    { id: 'radial', label: '四周' },
-                    { id: 'radialHollow', label: '镂空' },
-                  ] as const
-                ).map((m) => {
-                  const active = fadeMode === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => onChangeParam('_fadeMode', m.id)}
-                      className={`py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
-                        active
-                          ? 'bg-indigo-500 text-white shadow-sm'
-                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {fadeMode !== 'none' && (
-                <div className="space-y-2.5 pt-1">
-                  <FadeStyleControl params={params} onChange={onChangeParam} />
-                  {(fadeMode === 'linear' || fadeMode === 'bilateral') &&
-                    (fadeRender !== 'itemGradient' || params._fadeItemDirection === 'angle') && (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-zinc-400">
-                          {fadeMode === 'linear' ? '单向渐隐朝向' : '两端渐隐轴向'}
-                        </span>
-                        <span className="font-mono text-zinc-300">{fadeAngle}°</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {(fadeMode === 'linear'
-                          ? [
-                              { label: '↓ 向下', deg: 90 },
-                              { label: '↑ 向上', deg: -90 },
-                              { label: '→ 向右', deg: 0 },
-                              { label: '← 向左', deg: 180 },
-                              { label: '↘ 右下', deg: 45 },
-                              { label: '↖ 左上', deg: -135 },
-                            ]
-                          : [
-                              { label: '↔ 左右两端', deg: 0 },
-                              { label: '↕ 上下两端', deg: 90 },
-                              { label: '⤡ 斜向两端', deg: 45 },
-                              { label: '⤢ 反斜两端', deg: -45 },
-                            ]
-                        ).map((dir) => (
-                          <button
-                            key={dir.label}
-                            type="button"
-                            onClick={() => onChangeParam('_fadeAngle', dir.deg)}
-                            className={`px-2 py-0.5 rounded text-[11px] border transition-colors cursor-pointer ${
-                              fadeAngle === dir.deg
-                                ? 'bg-indigo-500/25 border-indigo-500 text-indigo-200'
-                                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
-                            }`}
-                          >
-                            {dir.label}
-                          </button>
-                        ))}
-                      </div>
-                      <input
-                        type="range"
-                        min={-180}
-                        max={180}
-                        step={5}
-                        value={fadeAngle}
-                        onChange={(e) => onChangeParam('_fadeAngle', Number(e.target.value))}
-                        className="w-full block"
-                      />
-                    </div>
-                  )}
-
-                  {/* Solid Core Start Ratio */}
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-zinc-400">
-                        {fadeMode === 'radialHollow' ? '中心镂空半径' : '清晰保留区占比'}
-                      </span>
-                      <span className="font-mono text-zinc-300">{fadeStart}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={80}
-                      step={5}
-                      value={fadeStart}
-                      onChange={(e) => onChangeParam('_fadeStart', Number(e.target.value))}
-                      className="w-full block"
-                    />
-                  </div>
-
-                  {/* Minimum Tail Opacity */}
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-zinc-400">消散末端保留透明度</span>
-                      <span className="font-mono text-zinc-300">{fadeMin}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={50}
-                      step={5}
-                      value={fadeMin}
-                      onChange={(e) => onChangeParam('_fadeMinOpacity', Number(e.target.value))}
-                      className="w-full block"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })()}
 
         {/* Dynamic Parameter Controls · secondary tabs when a generator defines groups */}
         {hasParamGroups && (

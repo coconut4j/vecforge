@@ -2111,23 +2111,19 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
                           );
                         })}
                       </div>
-                      {selectedLayer.params?._fadeMode && selectedLayer.params._fadeMode !== 'none' && (
-                        <>
-                          <FadeStyleControl params={selectedLayer.params}
-                            onChange={(key, value) => updateLayer(selectedLayer.id, {
-                              params: { ...selectedLayer.params, [key]: value },
+                      <FadeStyleControl params={selectedLayer.params ?? {}}
+                        onChange={patch => updateLayer(selectedLayer.id, {
+                          params: { ...selectedGen.defaultParams, ...selectedLayer.params, ...patch },
+                        })} />
+                      {selectedLayer.params?._fadeRender === 'itemGradient' &&
+                        selectedLayer.params._fadeItemDirection === 'angle' &&
+                        ['linear', 'bilateral'].includes(selectedLayer.params._fadeMode) && (
+                          <input type="range" aria-label="图元渐变角度" min={-180} max={180} step={5}
+                            className="w-full" value={selectedLayer.params._fadeAngle ?? 90}
+                            onChange={e => updateLayer(selectedLayer.id, {
+                              params: { ...selectedLayer.params, _fadeAngle: Number(e.target.value) },
                             })} />
-                          {selectedLayer.params._fadeRender === 'itemGradient' &&
-                            selectedLayer.params._fadeItemDirection === 'angle' &&
-                            ['linear', 'bilateral'].includes(selectedLayer.params._fadeMode) && (
-                              <input type="range" aria-label="图元渐变角度" min={-180} max={180} step={5}
-                                className="w-full" value={selectedLayer.params._fadeAngle ?? 90}
-                                onChange={e => updateLayer(selectedLayer.id, {
-                                  params: { ...selectedLayer.params, _fadeAngle: Number(e.target.value) },
-                                })} />
-                            )}
-                        </>
-                      )}
+                        )}
                     </div>
 
                     <div className="border-t border-zinc-800/80 pt-3 space-y-3">
