@@ -523,12 +523,16 @@ export const dashLineGenerator: GeneratorDefinition = {
         { label: '点线分色', value: 'split' },
       ],
     },
+    {
+      key: 'alternateRows', label: '隔行双色', type: 'boolean',
+      visibleWhen: p => p.carrier === 'multiLine' && p.colorMode === 'solid',
+    },
     { key: 'color', label: '主线条颜色', type: 'color' },
     {
       key: 'colorEnd',
       label: '副色 / 渐变色',
       type: 'color',
-      visibleWhen: (p) => p.colorMode !== 'solid',
+      visibleWhen: (p) => p.colorMode !== 'solid' || (p.carrier === 'multiLine' && p.alternateRows),
     },
   ],
   defaultParams: {
@@ -562,10 +566,21 @@ export const dashLineGenerator: GeneratorDefinition = {
     fitMode: 'stretch',
     showHandles: true,
     colorMode: 'split',
+    alternateRows: false,
     color: '#f4f4f5',
     colorEnd: '#38bdf8',
   },
   presets: [
+    {
+      name: '双色流星 · 逐线渐亮',
+      params: {
+        carrier: 'multiLine', rowCount: 2, rowGap: 150, rowPhase: 0, angle: 42,
+        lineLength: 520, pattern: '-----', dashLen: 104, strokeWidth: 30,
+        lineCap: 'round', colorMode: 'solid', alternateRows: true, color: '#ff1769', colorEnd: '#fff520',
+        _fadeMode: 'linear', _fadeRender: 'itemGradient', _fadeItemDirection: 'reverse',
+        _fadeStart: 0, _fadeMinOpacity: 0,
+      },
+    },
     { name: '垂线金星挂饰', params: { angle: 90, lineLength: 620, shaft: 'solid', pendant: 'star',
       strokeWidth: 3, colorMode: 'solid', color: '#edbc67' }, interactiveState: {} },
     {
@@ -729,7 +744,8 @@ export const dashLineGenerator: GeneratorDefinition = {
     const rawTrailingGap = p.unitGap + p.cycleExtraGap;
     const rawCycleSpan = Math.max(4, rawBodySpan + rawTrailingGap);
 
-    const resolveTokenColor = (tk: PatternToken, progressT: number): string => {
+    const resolveTokenColor = (tk: PatternToken, progressT: number, row = 0): string => {
+      if (p.colorMode === 'solid' && p.alternateRows && row % 2) return p.colorEnd;
       if (p.colorMode === 'gradient') {
         return lerpColor(p.color, p.colorEnd, progressT);
       }
@@ -811,7 +827,7 @@ export const dashLineGenerator: GeneratorDefinition = {
     };
 
     // Emit rhythm along ANY arbitrary polyline/curve!
-    const emitAlongPolyline = (pts: Pt[], closed = false, phaseOffset = 0) => {
+    const emitAlongPolyline = (pts: Pt[], closed = false, phaseOffset = 0, row = 0) => {
       if (pts.length === 0) return;
       if (pts.length === 1) {
         drawSymbolAt({ kind: 'dot', mult: 1 }, pts[0][0], pts[0][1], 0, p.color);
@@ -859,7 +875,7 @@ export const dashLineGenerator: GeneratorDefinition = {
               const sub = sampler.sliceBetween(drawA + capInset, drawB - capInset);
               if (sub.length >= 2) {
                 const midT = Math.max(0, Math.min(1, ((drawA + drawB) * 0.5) / L));
-                const col = resolveTokenColor(tk, midT);
+                const col = resolveTokenColor(tk, midT, row);
                 scene.polyline(sub, false, {
                   stroke: col,
                   strokeWidth: sw,
@@ -873,7 +889,7 @@ export const dashLineGenerator: GeneratorDefinition = {
             if (sMid >= -0.5 && sMid <= maxS) {
               const ptInfo = sampler.sampleAt(sMid);
               const midT = Math.max(0, Math.min(1, sMid / L));
-              const col = resolveTokenColor(tk, midT);
+              const col = resolveTokenColor(tk, midT, row);
               drawSymbolAt(tk, ptInfo.x, ptInfo.y, ptInfo.deg, col);
             }
           }
@@ -999,7 +1015,7 @@ export const dashLineGenerator: GeneratorDefinition = {
             [cx + ux * halfL, cy + uy * halfL],
           ],
           false,
-          r * p.rowPhase
+          r * p.rowPhase, r
         );
       }
     } else if (p.carrier === 'circle') {
@@ -1031,7 +1047,12 @@ export const dashLineGenerator: GeneratorDefinition = {
             const sweepDeg = ((sEnd - s - capInset * 2) / L) * 360;
             const col = resolveTokenColor(tk, (s + w * 0.5) / L);
             if (sweepDeg > 0.05) {
+              const start = aDeg * DEG2RAD, end = (aDeg + sweepDeg) * DEG2RAD;
               scene.path(describeArc(500, 500, R, aDeg, sweepDeg), {
+                fadeAxis: [
+                  500 + R * Math.cos(start), 500 + R * Math.sin(start),
+                  500 + R * Math.cos(end), 500 + R * Math.sin(end),
+                ],
                 stroke: col,
                 strokeWidth: sw,
                 lineCap: p.lineCap,

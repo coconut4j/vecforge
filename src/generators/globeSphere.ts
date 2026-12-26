@@ -137,7 +137,7 @@ export const globeSphereGenerator: GeneratorDefinition = {
     }
 
     if (p.backMode !== 'hidden' && backPaths.length > 0) {
-      scene.path(backPaths.join(' '), {
+      scene.pathBatch(backPaths, {
         stroke: p.color,
         strokeWidth: p.strokeWidth * 0.85,
         strokeOpacity: p.backMode === 'faint' ? 0.25 : 0.45,
@@ -147,7 +147,7 @@ export const globeSphereGenerator: GeneratorDefinition = {
     }
 
     if (frontPaths.length > 0) {
-      scene.path(frontPaths.join(' '), {
+      scene.pathBatch(frontPaths, {
         stroke: p.color,
         strokeWidth: p.strokeWidth,
         lineCap: 'round',

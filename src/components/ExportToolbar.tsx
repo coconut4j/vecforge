@@ -180,15 +180,7 @@ export const ExportToolbar: React.FC<ExportToolbarProps> = ({
         canvasHeight: scene.height,
       }
     );
-    if (params._fadeMode && params._fadeMode !== 'none') {
-      sc.applyFade({
-        mode: params._fadeMode,
-        renderStyle: params._fadeRender || 'mask',
-        angle: params._fadeAngle ?? 90,
-        start: params._fadeStart ?? 25,
-        minOpacity: params._fadeMinOpacity ?? 0,
-      });
-    }
+    sc.applyFadeParams(params);
     return sc;
   };
 

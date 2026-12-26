@@ -1,3 +1,4 @@
+import { FadeStyleControl } from './FadeStyleControl';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -516,15 +517,7 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
         canvasWidth: localW,
         canvasHeight: localH,
       });
-      if (mergedParams._fadeMode && mergedParams._fadeMode !== 'none') {
-        sc.applyFade({
-          mode: mergedParams._fadeMode,
-          renderStyle: mergedParams._fadeRender || 'mask',
-          angle: mergedParams._fadeAngle ?? 90,
-          start: mergedParams._fadeStart ?? 25,
-          minOpacity: mergedParams._fadeMinOpacity ?? 0,
-        });
-      }
+      sc.applyFadeParams(mergedParams);
       map.set(layer.id, sc);
     }
     return map;
@@ -2082,13 +2075,14 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
                     {/* Quick Per-Layer Fade Switch */}
                     <div className="space-y-1">
                       <div className="text-[11px] text-zinc-400">单层边缘消散渐隐</div>
-                      <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
+                      <div className="grid grid-cols-5 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
                         {(
                           [
                             { id: 'none', label: '无' },
                             { id: 'linear', label: '单向' },
                             { id: 'bilateral', label: '两端' },
                             { id: 'radial', label: '四周' },
+                            { id: 'radialHollow', label: '镂空' },
                           ] as const
                         ).map((fm) => {
                           const curFade = (selectedLayer.params?._fadeMode ||
@@ -2117,6 +2111,23 @@ export const ComposerView: React.FC<ComposerViewProps> = ({
                           );
                         })}
                       </div>
+                      {selectedLayer.params?._fadeMode && selectedLayer.params._fadeMode !== 'none' && (
+                        <>
+                          <FadeStyleControl params={selectedLayer.params}
+                            onChange={(key, value) => updateLayer(selectedLayer.id, {
+                              params: { ...selectedLayer.params, [key]: value },
+                            })} />
+                          {selectedLayer.params._fadeRender === 'itemGradient' &&
+                            selectedLayer.params._fadeItemDirection === 'angle' &&
+                            ['linear', 'bilateral'].includes(selectedLayer.params._fadeMode) && (
+                              <input type="range" aria-label="图元渐变角度" min={-180} max={180} step={5}
+                                className="w-full" value={selectedLayer.params._fadeAngle ?? 90}
+                                onChange={e => updateLayer(selectedLayer.id, {
+                                  params: { ...selectedLayer.params, _fadeAngle: Number(e.target.value) },
+                                })} />
+                            )}
+                        </>
+                      )}
                     </div>
 
                     <div className="border-t border-zinc-800/80 pt-3 space-y-3">

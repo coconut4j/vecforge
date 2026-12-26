@@ -1,3 +1,4 @@
+import { itemGradient, type FadeAxis } from './itemFade';
 import { clamp, DEG2RAD, fmt, hexToRgb } from './math';
 
 export interface GradientStop {
@@ -28,10 +29,11 @@ export interface RadialGradientDef {
 export type GradientDef = LinearGradientDef | RadialGradientDef;
 
 export type SceneFadeMode = 'none' | 'linear' | 'bilateral' | 'radial' | 'radialHollow';
-export type SceneFadeRenderStyle = 'mask' | 'itemAlpha' | 'dither';
+export type SceneFadeRenderStyle = 'mask' | 'itemAlpha' | 'dither' | 'itemGradient';
 
 export interface SceneFadeSpec {
   mode: SceneFadeMode;
+  itemDirection?: 'forward' | 'reverse' | 'angle';
   renderStyle?: SceneFadeRenderStyle;
   /** Direction angle in degrees (90 = fade downward, -90 = upward, 0 = rightward, 180 = leftward) */
   angle?: number;
@@ -64,6 +66,7 @@ export interface ShapeStyle {
   fillRule?: 'nonzero' | 'evenodd';
   transform?: ShapeTransform;
   clipId?: string;
+  fadeAxis?: FadeAxis;
   guideOnly?: boolean;
 }
 
@@ -89,6 +92,8 @@ export interface PathItem {
   d: string;
   textSpec?: TextSpec;
   style: ShapeStyle;
+  parts?: string[];
+  fadeMask?: NonNullable<ReturnType<typeof itemGradient>>;
 }
 
 export interface ClipSpec {
@@ -299,6 +304,7 @@ function estimateItemCenter(
   return [cx, cy];
 }
 
+let sharedItemCanvas: HTMLCanvasElement | null = null;
 let sharedMaskCanvas: HTMLCanvasElement | null = null;
 
 export class SceneBuilder {
@@ -354,6 +360,51 @@ export class SceneBuilder {
     this.knockoutTexts.push(spec);
   }
 
+  applyFadeParams(params: Record<string, any>) {
+    if (!params._fadeMode || params._fadeMode === 'none') return;
+    this.applyFade({
+      mode: params._fadeMode,
+      renderStyle: params._fadeRender ?? 'mask',
+      itemDirection: params._fadeItemDirection ?? 'reverse',
+      angle: params._fadeAngle ?? 90,
+      start: params._fadeStart ?? 25,
+      minOpacity: params._fadeMinOpacity ?? 0,
+    });
+  }
+
+  private fadeEachItem(spec: SceneFadeSpec) {
+    // Only split known batches. Compound paths may contain holes.
+    this.items = this.items.flatMap(item =>
+      item.parts ? item.parts.map(d => ({ d, style: item.style })) : [item]
+    );
+    const template = this.buildFadeGradientDescriptor(spec);
+    const colors = new Map<string, GradientStop[]>();
+    for (const [i, item] of this.items.entries()) {
+      if (item.style.guideOnly) continue;
+      const local = itemGradient(item, spec, template, 'item-fade-' + i);
+      if (!local) continue;
+      const { gradient } = local;
+      const { fill, stroke } = item.style;
+      const hasFill = fill && fill !== 'none';
+      const paint = hasFill ? fill : stroke;
+      if (!paint || paint === 'none') continue;
+      // Solid shapes can use native paint directly, even in dense dot screens.
+      // Mask existing gradients and combined fill/stroke as a single layer.
+      if (paint.startsWith('#') && !(hasFill && stroke && stroke !== 'none')) {
+        let stops = colors.get(paint);
+        if (!stops) {
+          stops = template.stops.map(stop => ({ ...stop, color: paint }));
+          colors.set(paint, stops);
+        }
+        gradient.stops = stops;
+        item.style = { ...item.style, [hasFill ? 'fill' : 'stroke']: 'url(#' + gradient.id + ')' };
+      } else {
+        item.fadeMask = local;
+      }
+      this.gradients.set(gradient.id, gradient);
+    }
+  }
+
   applyFade(spec: SceneFadeSpec) {
     if (!spec || spec.mode === 'none') {
       this.fadeSpec = undefined;
@@ -367,6 +418,10 @@ export class SceneBuilder {
     }
 
     this.fadeSpec = undefined;
+    if (renderStyle === 'itemGradient') {
+      this.fadeEachItem(spec);
+      return;
+    }
     const nextItems: PathItem[] = [];
 
     for (let idx = 0; idx < this.items.length; idx++) {
@@ -431,6 +486,10 @@ export class SceneBuilder {
     return `url(#${id})`;
   }
 
+  pathBatch(parts: string[], style: ShapeStyle) {
+    if (parts.length) this.items.push({ d: parts.join(' '), style, parts });
+  }
+
   path(d: string, style: ShapeStyle) {
     if (!d) return;
     this.items.push({ d, style });
@@ -487,7 +546,9 @@ export class SceneBuilder {
   }
 
   line(x1: number, y1: number, x2: number, y2: number, style: ShapeStyle) {
-    this.path(`M ${fmt(x1)} ${fmt(y1)} L ${fmt(x2)} ${fmt(y2)}`, style);
+    this.path(`M ${fmt(x1)} ${fmt(y1)} L ${fmt(x2)} ${fmt(y2)}`, {
+      ...style, fadeAxis: style.fadeAxis ?? [x1, y1, x2, y2],
+    });
   }
 
   polyline(pts: [number, number][], closed: boolean, style: ShapeStyle) {
@@ -496,7 +557,10 @@ export class SceneBuilder {
       (p, idx) => `${idx === 0 ? 'M' : 'L'} ${fmt(p[0])} ${fmt(p[1])}`
     );
     if (closed) cmds.push('Z');
-    this.path(cmds.join(' '), style);
+    const first = pts[0], last = pts[pts.length - 1];
+    this.path(cmds.join(' '), closed ? style : {
+      ...style, fadeAxis: style.fadeAxis ?? [first[0], first[1], last[0], last[1]],
+    });
   }
 
   private resolveCanvasPaint(
@@ -511,7 +575,7 @@ export class SceneBuilder {
         const grad =
           def.type === 'linear'
             ? ctx.createLinearGradient(def.x1, def.y1, def.x2, def.y2)
-            : ctx.createRadialGradient(def.cx, def.cy, 0, def.cx, def.cy, Math.max(1, def.r));
+            : ctx.createRadialGradient(def.cx, def.cy, 0, def.cx, def.cy, Math.max(0.01, def.r));
         for (const s of def.stops) {
           const stopAlpha = (s.opacity ?? 1) * alpha;
           grad.addColorStop(
@@ -615,6 +679,73 @@ export class SceneBuilder {
     }
   }
 
+  private drawItem(ctx: CanvasRenderingContext2D, item: PathItem) {
+    const { d, textSpec, style } = item;
+    const baseOpacity = style.opacity ?? 1;
+    if (textSpec) {
+      this.configureCanvasFont(ctx, textSpec);
+      // Stroke first (paint-order: stroke fill) so outlines never eat into letter interiors!
+      if (style.stroke && style.stroke !== 'none' && (style.strokeWidth ?? 1) > 0) {
+        const strokeAlpha = baseOpacity * (style.strokeOpacity ?? 1);
+        ctx.strokeStyle = this.resolveCanvasPaint(ctx, style.stroke, strokeAlpha);
+        ctx.lineWidth = style.strokeWidth ?? 1;
+        ctx.lineJoin = style.lineJoin ?? 'round';
+        ctx.lineCap = style.lineCap ?? 'round';
+        ctx.setLineDash(style.dashArray ?? []);
+        ctx.strokeText(textSpec.content, textSpec.x, textSpec.y);
+      }
+      if (style.fill && style.fill !== 'none') {
+        const fillAlpha = baseOpacity * (style.fillOpacity ?? 1);
+        ctx.fillStyle = this.resolveCanvasPaint(ctx, style.fill, fillAlpha);
+        ctx.fillText(textSpec.content, textSpec.x, textSpec.y);
+      }
+      return;
+    }
+
+    const path2d = new Path2D(d);
+
+    if (style.fill && style.fill !== 'none') {
+      const fillAlpha = baseOpacity * (style.fillOpacity ?? 1);
+      ctx.fillStyle = this.resolveCanvasPaint(ctx, style.fill, fillAlpha);
+      ctx.fill(path2d, style.fillRule ?? 'nonzero');
+    }
+
+    if (style.stroke && style.stroke !== 'none' && (style.strokeWidth ?? 1) > 0) {
+      const strokeAlpha = baseOpacity * (style.strokeOpacity ?? 1);
+      ctx.strokeStyle = this.resolveCanvasPaint(ctx, style.stroke, strokeAlpha);
+      ctx.lineWidth = style.strokeWidth ?? 1;
+      ctx.lineCap = style.lineCap ?? 'butt';
+      ctx.lineJoin = style.lineJoin ?? 'miter';
+      if (style.dashArray && style.dashArray.length > 0) {
+        ctx.setLineDash(style.dashArray);
+      } else {
+        ctx.setLineDash([]);
+      }
+      ctx.stroke(path2d);
+    }
+  }
+
+  private drawMaskedItem(ctx: CanvasRenderingContext2D, item: PathItem, mask: NonNullable<PathItem['fadeMask']>) {
+    const { x, y, width, height } = mask.box;
+    const mat = ctx.getTransform();
+    const scale = Math.min(Math.hypot(mat.a, mat.b) || 1, 4096 / Math.max(width, height, 1));
+    const canvas = sharedItemCanvas ??= document.createElement('canvas');
+    const pixelW = Math.ceil(width * scale) + 4, pixelH = Math.ceil(height * scale) + 4;
+    if (canvas.width !== pixelW) canvas.width = pixelW;
+    if (canvas.height !== pixelH) canvas.height = pixelH;
+    const layer = canvas.getContext('2d');
+    if (!layer) return;
+    layer.clearRect(0, 0, pixelW, pixelH);
+    layer.save();
+    layer.setTransform(scale, 0, 0, scale, 2 - x * scale, 2 - y * scale);
+    this.drawItem(layer, item);
+    layer.globalCompositeOperation = 'destination-in';
+    layer.fillStyle = this.resolveCanvasPaint(layer, `url(#${mask.gradient.id})`, 1);
+    layer.fillRect(x - 2 / scale, y - 2 / scale, canvas.width / scale, canvas.height / scale);
+    layer.restore();
+    ctx.drawImage(canvas, x - 2 / scale, y - 2 / scale, canvas.width / scale, canvas.height / scale);
+  }
+
   private drawItemsList(
     ctx: CanvasRenderingContext2D,
     filter: 'all' | 'artworkOnly' | 'guidesOnly',
@@ -630,7 +761,7 @@ export class SceneBuilder {
     }
 
     for (const item of this.items) {
-      const { d, textSpec, style } = item;
+      const { style } = item;
       if (hideGuides && style.guideOnly) continue;
       if (filter === 'artworkOnly' && style.guideOnly) continue;
       if (filter === 'guidesOnly' && !style.guideOnly) continue;
@@ -648,49 +779,8 @@ export class SceneBuilder {
         }
       }
 
-      if (textSpec) {
-        this.configureCanvasFont(ctx, textSpec);
-        // Stroke first (paint-order: stroke fill) so outlines never eat into letter interiors!
-        if (style.stroke && style.stroke !== 'none' && (style.strokeWidth ?? 1) > 0) {
-          const strokeAlpha = baseOpacity * (style.strokeOpacity ?? 1);
-          ctx.strokeStyle = this.resolveCanvasPaint(ctx, style.stroke, strokeAlpha);
-          ctx.lineWidth = style.strokeWidth ?? 1;
-          ctx.lineJoin = style.lineJoin ?? 'round';
-          ctx.lineCap = style.lineCap ?? 'round';
-          ctx.setLineDash(style.dashArray ?? []);
-          ctx.strokeText(textSpec.content, textSpec.x, textSpec.y);
-        }
-        if (style.fill && style.fill !== 'none') {
-          const fillAlpha = baseOpacity * (style.fillOpacity ?? 1);
-          ctx.fillStyle = this.resolveCanvasPaint(ctx, style.fill, fillAlpha);
-          ctx.fillText(textSpec.content, textSpec.x, textSpec.y);
-        }
-        ctx.restore();
-        continue;
-      }
-
-      const path2d = new Path2D(d);
-
-      if (style.fill && style.fill !== 'none') {
-        const fillAlpha = baseOpacity * (style.fillOpacity ?? 1);
-        ctx.fillStyle = this.resolveCanvasPaint(ctx, style.fill, fillAlpha);
-        ctx.fill(path2d, style.fillRule ?? 'nonzero');
-      }
-
-      if (style.stroke && style.stroke !== 'none' && (style.strokeWidth ?? 1) > 0) {
-        const strokeAlpha = baseOpacity * (style.strokeOpacity ?? 1);
-        ctx.strokeStyle = this.resolveCanvasPaint(ctx, style.stroke, strokeAlpha);
-        ctx.lineWidth = style.strokeWidth ?? 1;
-        ctx.lineCap = style.lineCap ?? 'butt';
-        ctx.lineJoin = style.lineJoin ?? 'miter';
-        if (style.dashArray && style.dashArray.length > 0) {
-          ctx.setLineDash(style.dashArray);
-        } else {
-          ctx.setLineDash([]);
-        }
-        ctx.stroke(path2d);
-      }
-
+      if (item.fadeMask) this.drawMaskedItem(ctx, item, item.fadeMask);
+      else this.drawItem(ctx, item);
       ctx.restore();
     }
 
@@ -853,8 +943,9 @@ export class SceneBuilder {
         allGradients.push(maskGradDef);
       }
 
+      const itemMasks = new Set(this.items.flatMap(item => item.fadeMask ? [item.fadeMask.gradient.id] : []));
       for (const def of allGradients) {
-        const isMaskGrad = def.id === 'scene-fade-grad';
+        const isMaskGrad = def.id === 'scene-fade-grad' || itemMasks.has(def.id);
         if (def.type === 'linear') {
           lines.push(
             `    <linearGradient id="${escapeXml(def.id)}" gradientUnits="userSpaceOnUse" x1="${fmt(def.x1)}" y1="${fmt(def.y1)}" x2="${fmt(def.x2)}" y2="${fmt(def.y2)}">`
@@ -902,6 +993,13 @@ export class SceneBuilder {
           lines.push(`      ${this.formatSvgTextTag(kt, ktAttrs, tfStr)}`);
         }
         lines.push('    </mask>');
+      }
+
+      for (const { fadeMask } of this.items) {
+        if (!fadeMask) continue;
+        const { box, gradient } = fadeMask;
+        const region = `x="${fmt(box.x - 2)}" y="${fmt(box.y - 2)}" width="${fmt(box.width + 4)}" height="${fmt(box.height + 4)}"`;
+        lines.push(`    <mask id="${gradient.id}-mask" maskUnits="userSpaceOnUse" ${region}><rect ${region} fill="url(#${gradient.id})" /></mask>`);
       }
 
       if (hasFadeMask) {
@@ -964,6 +1062,7 @@ export class SceneBuilder {
       if (style.guideOnly) continue;
 
       const styleAttrs: string[] = [];
+      if (item.fadeMask) styleAttrs.push(`mask="url(#${item.fadeMask.gradient.id}-mask)"`);
       if (style.fill && style.fill !== 'none') {
         styleAttrs.push(`fill="${escapeXml(style.fill)}"`);
         if (!textSpec && style.fillRule && style.fillRule !== 'nonzero') {

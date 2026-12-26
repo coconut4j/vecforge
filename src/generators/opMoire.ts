@@ -284,7 +284,7 @@ export const opMoireGenerator: GeneratorDefinition = {
     }
 
     if (fieldAParts.length > 0) {
-      scene.path(fieldAParts.join(' '), {
+      scene.pathBatch(fieldAParts, {
         fill: 'none',
         stroke: p.primaryColor || '#38bdf8',
         strokeWidth: sw,
@@ -293,7 +293,7 @@ export const opMoireGenerator: GeneratorDefinition = {
       });
     }
     if (fieldBParts.length > 0) {
-      scene.path(fieldBParts.join(' '), {
+      scene.pathBatch(fieldBParts, {
         fill: 'none',
         stroke: p.secondaryColor || '#f43f5e',
         strokeWidth: sw,

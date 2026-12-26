@@ -281,7 +281,7 @@ export const warpedCheckerGenerator: GeneratorDefinition = {
       }
 
       if (evenBucket.length > 0) {
-        scene.path(evenBucket.join(' '), { fill: p.secondaryColor || '#ffffff', fillOpacity: 0.9 });
+        scene.pathBatch(evenBucket, { fill: p.secondaryColor || '#ffffff', fillOpacity: 0.9 });
       }
       const depthColors = p.surfaceShading
         ? [
@@ -300,10 +300,10 @@ export const warpedCheckerGenerator: GeneratorDefinition = {
         }
       }
       if (accentBucket.length > 0) {
-        scene.path(accentBucket.join(' '), { fill: p.accentColor || '#22d3ee' });
+        scene.pathBatch(accentBucket, { fill: p.accentColor || '#22d3ee' });
       }
       if (wireSegs.length > 0) {
-        scene.path(wireSegs.join(' '), {
+        scene.pathBatch(wireSegs, {
           fill: 'none',
           stroke: p.accentColor || '#22d3ee',
           strokeWidth: 1.4,
@@ -433,7 +433,7 @@ export const warpedCheckerGenerator: GeneratorDefinition = {
     }
 
     if (evenQuads.length > 0) {
-      scene.path(evenQuads.join(' '), {
+      scene.pathBatch(evenQuads, {
         fill: p.secondaryColor || '#ffffff',
         fillOpacity: 0.94,
       });
@@ -456,13 +456,13 @@ export const warpedCheckerGenerator: GeneratorDefinition = {
     }
 
     if (accentQuads.length > 0) {
-      scene.path(accentQuads.join(' '), {
+      scene.pathBatch(accentQuads, {
         fill: p.accentColor || '#ea580c',
       });
     }
 
     if (wireQuads.length > 0) {
-      scene.path(wireQuads.join(' '), {
+      scene.pathBatch(wireQuads, {
         fill: 'none',
         stroke: p.accentColor || '#ea580c',
         strokeWidth: 1.5,

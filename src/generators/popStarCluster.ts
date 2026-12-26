@@ -474,7 +474,7 @@ export const popStarClusterGenerator: GeneratorDefinition = {
           }
         }
         if (dotD.length > 0) {
-          scene.path(dotD.join(' '), {
+          scene.pathBatch(dotD, {
             fill: p.stickerColor || '#ffffff',
             fillOpacity: 0.45,
             clipId: clip,

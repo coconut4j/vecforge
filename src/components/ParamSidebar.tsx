@@ -1,3 +1,4 @@
+import { FadeStyleControl } from './FadeStyleControl';
 import React, { useEffect, useState } from 'react';
 import { Dice5, Upload, Trash2, Sparkles, BookmarkPlus, X, Blend, Ratio } from 'lucide-react';
 import { GeneratorDefinition, ParamDef, PresetItem, SampledImageData } from '../core/types';
@@ -598,35 +599,9 @@ export const ParamSidebar: React.FC<ParamSidebarProps> = ({
 
               {fadeMode !== 'none' && (
                 <div className="space-y-2.5 pt-1">
-                  {/* Fade Texture / SVG Render Strategy */}
-                  <div className="space-y-1">
-                    <div className="text-[11px] text-zinc-400">消散质感（均支持矢量 SVG / PNG 导出）</div>
-                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800/90">
-                      {(
-                        [
-                          { id: 'mask', label: '丝滑羽化' },
-                          { id: 'itemAlpha', label: '图元渐隐' },
-                          { id: 'dither', label: '稀疏消散' },
-                        ] as const
-                      ).map((rs) => (
-                        <button
-                          key={rs.id}
-                          type="button"
-                          onClick={() => onChangeParam('_fadeRender', rs.id)}
-                          className={`py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                            fadeRender === rs.id
-                              ? 'bg-sky-500/25 border border-sky-500/50 text-sky-200'
-                              : 'text-zinc-400 hover:text-zinc-200'
-                          }`}
-                        >
-                          {rs.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Quick Direction Presets + Angle Slider for Linear & Bilateral */}
-                  {(fadeMode === 'linear' || fadeMode === 'bilateral') && (
+                  <FadeStyleControl params={params} onChange={onChangeParam} />
+                  {(fadeMode === 'linear' || fadeMode === 'bilateral') &&
+                    (fadeRender !== 'itemGradient' || params._fadeItemDirection === 'angle') && (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-zinc-400">

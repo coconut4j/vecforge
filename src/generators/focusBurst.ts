@@ -320,13 +320,13 @@ export const focusBurstGenerator: GeneratorDefinition = {
       }
 
       if (tonePathsA.length > 0) {
-        scene.path(tonePathsA.join(' '), {
+        scene.pathBatch(tonePathsA, {
           fill: p.secondaryColor || '#ec4899',
           fillOpacity: mode === 'burstAndTone' ? 0.55 : 0.9,
         });
       }
       if (tonePathsB.length > 0) {
-        scene.path(tonePathsB.join(' '), {
+        scene.pathBatch(tonePathsB, {
           fill: p.accentColor || '#38bdf8',
           fillOpacity: 0.78,
         });
@@ -370,13 +370,13 @@ export const focusBurstGenerator: GeneratorDefinition = {
 
       const clipBox = scene.addClipPath('focus-artboard-clip', `M 0 0 H ${W} V ${H} H 0 Z`);
       if (mainWedges.length > 0) {
-        scene.path(mainWedges.join(' '), {
+        scene.pathBatch(mainWedges, {
           fill: p.primaryColor || '#f4f4f5',
           clipId: clipBox,
         });
       }
       if (accentWedges.length > 0) {
-        scene.path(accentWedges.join(' '), {
+        scene.pathBatch(accentWedges, {
           fill: p.accentColor || '#38bdf8',
           clipId: clipBox,
         });
@@ -428,13 +428,13 @@ export const focusBurstGenerator: GeneratorDefinition = {
 
       const clipBox = scene.addClipPath('stream-artboard-clip', `M 0 0 H ${W} V ${H} H 0 Z`);
       if (mainStream.length > 0) {
-        scene.path(mainStream.join(' '), {
+        scene.pathBatch(mainStream, {
           fill: p.primaryColor || '#38bdf8',
           clipId: clipBox,
         });
       }
       if (accentStream.length > 0) {
-        scene.path(accentStream.join(' '), {
+        scene.pathBatch(accentStream, {
           fill: p.accentColor || '#fde047',
           clipId: clipBox,
         });

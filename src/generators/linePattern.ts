@@ -1,5 +1,5 @@
 import { sampleImageAt } from '../core/exporter';
-import { DEG2RAD, fmt } from '../core/math';
+import { DEG2RAD } from '../core/math';
 import { SceneBuilder } from '../core/scene';
 import { GeneratorDefinition } from '../core/types';
 
@@ -198,7 +198,7 @@ export const linePatternGenerator: GeneratorDefinition = {
         const y1 = oy - sin * diag;
         const x2 = ox + cos * diag;
         const y2 = oy + sin * diag;
-        scene.path(`M ${fmt(x1)} ${fmt(y1)} L ${fmt(x2)} ${fmt(y2)}`, {
+        scene.line(x1, y1, x2, y2, {
           stroke: p.color,
           strokeWidth: sw,
           lineCap: p.direction === 'dotted' ? 'round' : 'butt',

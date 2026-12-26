@@ -641,12 +641,12 @@ export const ribbonSweepGenerator: GeneratorDefinition = {
           }
         }
         if (checkerPrimaryD.length > 0) {
-          scene.path(checkerPrimaryD.join(' '), {
+          scene.pathBatch(checkerPrimaryD, {
             fill: p.secondaryColor || '#facc15',
           });
         }
         if (checkerAccentD.length > 0) {
-          scene.path(checkerAccentD.join(' '), {
+          scene.pathBatch(checkerAccentD, {
             fill: p.accentColor || '#18181b',
           });
         }

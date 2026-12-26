@@ -235,15 +235,7 @@ export const App: React.FC = () => {
     // Center legacy 1000x1000 scenes cleanly when the user selects 2:1 / 3:1 / 16:9 / 3:4 artboards!
     scene.reframe(singleArtboard.width, singleArtboard.height);
 
-    if (currentParams._fadeMode && currentParams._fadeMode !== 'none') {
-      scene.applyFade({
-        mode: currentParams._fadeMode,
-        renderStyle: currentParams._fadeRender || 'mask',
-        angle: currentParams._fadeAngle ?? 90,
-        start: currentParams._fadeStart ?? 25,
-        minOpacity: currentParams._fadeMinOpacity ?? 0,
-      });
-    }
+    scene.applyFadeParams(currentParams);
     return scene;
   }, [
     activeGenerator,
