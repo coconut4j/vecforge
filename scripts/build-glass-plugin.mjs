@@ -47,6 +47,18 @@ await build({
   footer: { js: 'await VecForgeBurst.openBurst();' },
 });
 await copyFile('photoshop/Burst.txt', dir + '/Burst.txt');
+await build({
+  entryPoints: ['photoshop/effects.js'],
+  outfile: dir + '/VecForge-Effects.psjs',
+  bundle: true,
+  external: ['photoshop'],
+  platform: 'node',
+  target: 'es2019',
+  format: 'iife',
+  globalName: 'VecForgeEffects',
+  footer: { js: 'await VecForgeEffects.openEffects();' },
+});
+await copyFile('photoshop/Effects.txt', dir + '/Effects.txt');
 const server = await createServer({
   configFile: false,
   optimizeDeps: { noDiscovery: true, include: [] },
@@ -55,6 +67,7 @@ const server = await createServer({
 try {
   const { createZipBlob } = await server.ssrLoadModule('/src/core/zip.ts');
   for (const [kind, contents] of [
+    ['Effects-Offline', ['VecForge-Effects.psjs', 'Effects.txt']],
     ['Burst-Offline', ['VecForge-Burst.psjs', 'Burst.txt']],
     ['UXP', [...files, 'main.js']],
     ['Offline', ['VecForge-Glass.psjs', 'VecForge-Glass-Lite.jsx', 'Offline.txt']],
@@ -63,7 +76,7 @@ try {
       contents.map(async (name) => ({ name, data: await readFile(dir + '/' + name) })),
     );
     await writeFile(
-      dir + '/VecForge-' + (kind === 'Burst-Offline' ? kind : 'Glass-' + kind) + '.zip',
+      dir + '/VecForge-' + (kind.endsWith('-Offline') ? kind : 'Glass-' + kind) + '.zip',
       new Uint8Array(await createZipBlob(entries).arrayBuffer()),
     );
   }

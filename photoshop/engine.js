@@ -33,7 +33,7 @@ function region(doc, shape, pass, p) {
   return { ...area, scale };
 }
 
-export async function readPixels(doc, selection, area) {
+export async function readPixels(doc, selection, area, layerID, allowFull = false) {
   const { left: x0, top: y0, right, bottom } = area;
   const w = right - x0,
     h = bottom - y0;
@@ -45,7 +45,7 @@ export async function readPixels(doc, selection, area) {
         colorSpace: 'RGB',
         colorProfile: sRGB,
         componentSize: 8,
-        applyAlpha: true,
+        ...(layerID == null ? { applyAlpha: true } : { layerID, applyAlpha: false }),
       });
   const image = result.imageData;
   if (!image) throw Error(selection ? '请先建立选区。' : '文档没有可读取的像素。');
@@ -58,7 +58,7 @@ export async function readPixels(doc, selection, area) {
     const out = new Uint8Array(w * h * (selection ? 1 : 4));
     let inside = false,
       outside = width * height < w * h;
-    if (!selection) out.fill(255);
+    if (!selection && layerID == null) out.fill(255);
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * n,
@@ -68,12 +68,14 @@ export async function readPixels(doc, selection, area) {
           if (data[i] >= 128) inside = true;
           else outside = true;
         } else {
+          out[4 * j + 3] = n === 4 ? data[i + 3] : 255;
           out[4 * j] = data[i];
           out[4 * j + 1] = data[i + 1];
           out[4 * j + 2] = data[i + 2];
         }
       }
-    if (selection && (!inside || !outside)) throw Error('请先建立局部选区，不能全选或留空。');
+    if (selection && (!inside || (!outside && !allowFull)))
+      throw Error('请先建立局部选区，不能全选或留空。');
     return out;
   } finally {
     image.dispose();

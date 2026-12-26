@@ -1,3 +1,4 @@
+import { Effects, type Mode } from './effects/Effects';
 import { BurstView } from './burst/BurstView';
 import { GlassView } from './glass/GlassView';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -88,8 +89,9 @@ function applyPaletteToComposerLayers(layers: ComposerLayer[], colors: string[])
   });
 }
 
-function readInitialRouteFromHash(): { mode: 'burst' | 'glass' | 'outline' | 'gallery' | 'composer' | 'generator'; genId: string | null } {
+function readInitialRouteFromHash(): { mode: Mode | 'burst' | 'glass' | 'outline' | 'gallery' | 'composer' | 'generator'; genId: string | null } {
   const hash = window.location.hash.replace(/^#/, '');
+  if (hash === 'warp'||hash==='metal'||hash==='type') return {mode:hash,genId:null};
   if (hash === 'burst') return { mode: 'burst', genId: null };
   if (hash === 'glass') return { mode: 'glass', genId: null };
   if (hash === 'outline') return { mode: 'outline', genId: null };
@@ -106,6 +108,7 @@ function readInitialRouteFromHash(): { mode: 'burst' | 'glass' | 'outline' | 'ga
 
 export const App: React.FC = () => {
   const initRoute = readInitialRouteFromHash();
+  const [effect,setEffect]=useState<Mode|null>(['warp','metal','type'].includes(initRoute.mode)?initRoute.mode as Mode:null);
   const [burstOpen, setBurstOpen] = useState(initRoute.mode === 'burst');
   const [glassOpen, setGlassOpen] = useState(initRoute.mode === 'glass');
   const [outlineOpen, setOutlineOpen] = useState(initRoute.mode === 'outline');
@@ -180,7 +183,8 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     try {
-      if (burstOpen) {
+      if(effect)window.history.replaceState(null,'','#'+effect);
+      else if (burstOpen) {
         window.history.replaceState(null, '', '#burst');
       } else if (glassOpen) {
         window.history.replaceState(null, '', '#glass');
@@ -196,11 +200,12 @@ export const App: React.FC = () => {
     } catch {
       // Ignore SecurityError in strict file:// environments
     }
-  }, [activeId, composerOpen, outlineOpen, glassOpen, burstOpen]);
+  }, [activeId, composerOpen, outlineOpen, glassOpen, burstOpen,effect]);
 
   useEffect(() => {
     const onHashChange = () => {
       const r = readInitialRouteFromHash();
+      setEffect(['warp','metal','type'].includes(r.mode)?r.mode as Mode:null);
       setBurstOpen(r.mode === 'burst');
       setGlassOpen(r.mode === 'glass');
       setOutlineOpen(r.mode === 'outline');
@@ -752,6 +757,7 @@ export const App: React.FC = () => {
     />
   );
 
+  if(effect)return <Effects mode={effect} change={setEffect} onBack={()=>setEffect(null)}/>;
   if (burstOpen) return <BurstView source={currentScene?.toSvgString()} onBack={() => setBurstOpen(false)} />;
   if (glassOpen) return <GlassView onBack={() => setGlassOpen(false)} />;
   if (outlineOpen) return (
@@ -809,6 +815,7 @@ export const App: React.FC = () => {
           generators={GENERATORS}
           composerCount={composerLayers.length}
           onSelect={handleSelectGenerator}
+          onEffects={setEffect}
           onOpenBurst={() => setBurstOpen(true)}
           onOpenGlass={() => setGlassOpen(true)}
           onOpenOutline={() => setOutlineOpen(true)}

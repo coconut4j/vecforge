@@ -246,3 +246,64 @@ for (mode of modes) {
   assert.ok(written.bytes.length > 40000);
 }
 console.log('Offline burst: selection placement, cancel, five modes and both outputs passed');
+
+const effects = await load('VecForge-Effects.psjs');
+doc.activeLayers = [{ id: 878, boundsNoEffects: doc.selection.bounds }];
+doc.layers = [...doc.activeLayers, { name: 'MAP', id: 879 }];
+const sampled = [];
+ps.imaging.getPixels = ({ layerID, sourceBounds: b, applyAlpha }) => {
+  assert.equal(applyAlpha, false);
+  sampled.push(layerID);
+  const data = new Uint8Array(100 * 100 * 4);
+  for (let i = 0; i < 10000; i++) {
+    const x = i % 100,
+      y = Math.floor(i / 100);
+    data.set(
+      layerID === 879
+        ? [255, 255, 255, 255]
+        : [x * 2, y * 2, 180, Math.hypot(x - 50, y - 50) < 45 ? 255 : 0],
+      i * 4,
+    );
+  }
+  return image(100, 100, 4, data, 40100, 12000);
+};
+params.apply = {
+  addEventListener(type, fn) {
+    this[type] = fn;
+  },
+};
+async function runFX(index, action = 'apply', style = 0) {
+  written = undefined;
+  sampled.length = 0;
+  dialog.showModal = () => params[action].click();
+  const values = { mode: index, finish: 2, style };
+  const before = alerts.length;
+  await vm.runInNewContext('(async()=>{\n' + effects + '\n})()', {
+    require: () => ps,
+    document: {
+      body,
+      createElement: () => dialog,
+      getElementById: (id) =>
+        params[id] ?? {
+          querySelectorAll: () => [{ checked: true, getAttribute: () => String(values[id]) }],
+        },
+    },
+  });
+  assert.equal(alerts.length, before, alerts.at(-1));
+}
+await runFX(0, 'cancel');
+assert.equal(written, undefined);
+for (const i of [0, 1, 2, 3]) {
+  await runFX(i);
+  assert.deepEqual(sampled, i === 1 ? [879, 878] : [878]);
+  assert.ok(written.left <= 40100 && written.top <= 12000);
+  assert.equal(written.bytes[3], 0);
+  assert.ok(written.bytes.some((n, k) => k % 4 === 3 && n === 255));
+}
+const variants = new Set();
+for (let style = 0; style < 5; style++) {
+  await runFX(3, 'apply', style);
+  variants.add(Buffer.from(written.bytes).toString('base64'));
+}
+assert.equal(variants.size, 5);
+console.log('Offline effects: source and MAP layers, alpha, offset and five text transforms passed');

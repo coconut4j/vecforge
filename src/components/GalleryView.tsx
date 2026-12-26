@@ -1,3 +1,4 @@
+import { Waves, Gem, Type } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Zap, Droplets, ScanLine, Search, Layers, ArrowUpRight, X, Sparkles } from 'lucide-react';
 import { GeneratorDefinition } from '../core/types';
@@ -9,6 +10,7 @@ interface GalleryViewProps {
   composerCount: number;
   onSelect: (id: string) => void;
   onOpenComposer: () => void;
+  onEffects:(mode:'warp'|'metal'|'type')=>void;
   onOpenBurst: () => void;
   onOpenGlass: () => void;
   onOpenOutline: () => void;
@@ -70,6 +72,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   composerCount,
   onSelect,
   onOpenComposer,
+  onEffects,
   onOpenBurst,
   onOpenGlass,
   onOpenOutline,
@@ -133,7 +136,10 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
       <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8">
         <h1 className="text-2xl font-semibold tracking-tight mb-5">素材生成工作台</h1>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-9">
-          {[{ label: '轮廓与破碎工坊', detail: '定向破碎、取色拖尾与轮廓扩散', icon: Zap, open: onOpenBurst },
+          {[{label:'图像置换',detail:'用亮度图扭曲线网、路径或图片',icon:Waves,open:()=>onEffects('warp')},
+          {label:'液态金属',detail:'矢量电镀与曲面反光',icon:Gem,open:()=>onEffects('metal')},
+          {label:'动态文字',detail:'波浪、旗帜、透视与残影',icon:Type,open:()=>onEffects('type')},
+          { label: '轮廓与破碎工坊', detail: '定向破碎、取色拖尾与轮廓扩散', icon: Zap, open: onOpenBurst },
             { label: '液态玻璃工坊', detail: '背景折射、玻璃文字与分层导出', icon: Droplets, open: onOpenGlass },
             { label: '图片外轮廓', detail: '从图片提取外边缘，导出 SVG', icon: ScanLine, open: onOpenOutline },
             { label: '多层拼装台', detail: `组合素材与图层 · 当前 ${composerCount} 层`, icon: Layers, open: onOpenComposer }

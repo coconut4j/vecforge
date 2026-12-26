@@ -29,7 +29,7 @@ async function decode(b: Blob) {
     URL.revokeObjectURL(url);
   }
 }
-function vector(raw: string) {
+export function vector(raw: string) {
   // Inline only passive geometry. Reject external resources and embedded bitmaps.
   const clean = DOMPurify.sanitize(raw.replaceAll('vfFX-', 'vfInput-vfFX-'), {
     USE_PROFILES: { svg: true, svgFilters: true },
