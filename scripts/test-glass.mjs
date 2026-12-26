@@ -90,3 +90,59 @@ assert.match(controls.status.textContent, /test rollback/);
 assert.deepEqual(commits, [true, true, false]);
 assert.equal(released, 7);
 console.log('UXP mock passed: pixel layer, offset selection, rollback and disposal');
+
+// Execute the portable bundle with the same Photoshop mock, without manifest or panel.
+const portable = await load('VecForge-Glass.psjs');
+const alerts = [];
+ps.app.showAlert = (message) => alerts.push(message);
+const dialog = {
+  close() {},
+  showModal() {
+    controls[this.action].click();
+  },
+};
+const body = {
+  appendChild(d) {
+    d.parentNode = body;
+  },
+  removeChild(d) {
+    d.parentNode = null;
+  },
+};
+controls.cancel = {
+  addEventListener(type, fn) {
+    this[type] = fn;
+  },
+};
+async function launch(action) {
+  dialog.action = action;
+  await vm.runInNewContext('(async()=>{\n' + portable + '\n})()', {
+    require(id) {
+      assert.equal(id, 'photoshop');
+      return ps;
+    },
+    document: {
+      body,
+      createElement: () => dialog,
+      getElementById: (id) => controls[id],
+      querySelectorAll: () => [{ checked: true, getAttribute: () => shape }],
+    },
+  });
+  assert.ok(!dialog.parentNode);
+}
+failed = false;
+await launch('cancel');
+assert.equal(commits.length, 3);
+await launch('layer');
+assert.equal(commits.length, 4);
+assert.equal(commits[3], true);
+assert.match(dialog.innerHTML, /id="bend"/);
+assert.equal(alerts.length, 0);
+ps.app.documents = [];
+await launch('layer');
+assert.match(alerts[0], /RGB/);
+const lite = (await load('VecForge-Glass-Lite.jsx')).replace(/^\uFEFF#target photoshop\s*/, '');
+const notices = [];
+vm.runInNewContext(lite, { app: { documents: [] }, alert: (msg) => notices.push(msg) });
+assert.equal(notices.length, 1);
+console.log('Offline scripts passed: dialog, cancel, selection render, no-document handling');

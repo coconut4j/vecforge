@@ -1,0 +1,26 @@
+VecForge Glass 离线脚本 · Windows 和 macOS 桌面 Photoshop
+
+使用已经安装、可正常启动的 Photoshop。脚本本身无需联网、Creative Cloud 桌面应用、开发者模式或 UXP Developer Tool。无需安装原来的面板包。
+
+第一次用
+
+1. 解压 ZIP。打开一张有文字或条纹的照片副本，建议 1600 × 1000，RGB、8 位/通道，选中最上面的普通图层。
+2. 在 Photoshop 中点「文件 > 脚本 > 浏览…」选择 VecForge-Glass.psjs（推荐 Photoshop 25.0 及以上）。不是用「文件 > 打开」。
+3. 保持居中胶囊和默认参数，点「生成折射图层」。检查新图层，然后试试撤销。
+4. 要做自定义形状，先用套索建立局部选区，再运行脚本并选「当前选区」。也可按住 Ctrl 或 Cmd 点击文字图层缩略图载入字形选区，然后隐藏原文字层。
+5. 如果 PS 无法识别 .psjs，改选 VecForge-Glass-Lite.jsx。两种脚本独立使用，无需同时运行。
+
+想让脚本常驻菜单
+
+退出 Photoshop，把要用的脚本文件直接复制到 Photoshop 安装目录里的 Presets/Scripts 文件夹，重启 Photoshop 后查看「文件 > 脚本」。不必复制 ZIP 或整个文件夹。没有权限或菜单未列出时一律用「浏览…」从任意可读位置运行。
+
+Windows 示例    C:\Program Files\Adobe\Adobe Photoshop 2025\Presets\Scripts\
+macOS 示例      /Applications/Adobe Photoshop 2025/Presets/Scripts/
+
+按实际安装位置和版本替换示例目录。卸载时移走自己复制的脚本并重启 Photoshop。它是每次运行弹窗的脚本，不会显示为常驻插件面板。
+
+功能和限制
+
+完整版 .psjs 使用可见合成计算折射、色散、磨砂、光向和阴影，支持单独生成透明质感。上限 1200 万像素，透明区域按白色处理。选区按 50% 覆盖率取轮廓。调整参数前先撤销或隐藏上次结果，避免重复折射。
+兼容版 .jsx 用放大、模糊、着色和边缘描边模拟透镜，支持局部选区，无选区时默认生成居中的圆形。没有逐像素色散和液态融合。请使用常规 RGB 8 位文档，避免全选或特殊通道。
+两版均输出新像素图层，不会自动保存文档。无实时预览。尚未在 Photoshop 实机验证，首次请用文档副本，如遇到问题请记录系统、PS 版本、脚本名和错误截图。
