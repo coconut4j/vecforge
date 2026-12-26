@@ -33,7 +33,7 @@ function region(doc, shape, pass, p) {
   return { ...area, scale };
 }
 
-async function readPixels(doc, selection, area) {
+export async function readPixels(doc, selection, area) {
   const { left: x0, top: y0, right, bottom } = area;
   const w = right - x0,
     h = bottom - y0;
@@ -96,6 +96,13 @@ async function generate(ctx, pass, shape, p) {
   if (ctx.isCancelled) return;
   const rgba = render(src, w, h, field(w, h, p, shape, mask), p, pass, area.scale);
   if (ctx.isCancelled) return;
+  const name = pass === 'layer' ? 'VecForge · 液态玻璃' : 'VecForge · 透明质感';
+  await writePixels(ctx, doc, area, rgba, name);
+}
+
+export async function writePixels(ctx, doc, area, rgba, name) {
+  const w = area.right - area.left,
+    h = area.bottom - area.top;
   const data = await imaging.createImageDataFromBuffer(new Uint8Array(rgba.buffer), {
     width: w,
     height: h,
@@ -104,7 +111,6 @@ async function generate(ctx, pass, shape, p) {
     colorSpace: 'RGB',
     colorProfile: sRGB,
   });
-  const name = pass === 'layer' ? 'VecForge · 液态玻璃' : 'VecForge · 透明质感';
   try {
     const history = await ctx.hostControl.suspendHistory({ documentID: doc.id, name });
     let success = false;

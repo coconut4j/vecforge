@@ -194,3 +194,55 @@ doc.height++;
 await launch('layer');
 assert.match(alerts.at(-1), /2400 万/);
 console.log('24 MP boundary and cropped 47244 px document passed');
+
+// The separate burst script uses the same document adapter, but no glass runtime files.
+const burst = await load('VecForge-Burst.psjs');
+const params = {};
+let mode;
+const modes = ['triangle', 'block', 'strip', 'trail', 'pulse'];
+Object.assign(doc, {
+  width: 47244,
+  height: 18898,
+  selection: { bounds: { left: 40100, top: 12000, right: 40200, bottom: 12100 } },
+});
+ps.imaging.getPixels = ({ sourceBounds: b }) => {
+  const w = b.right - b.left,
+    h = b.bottom - b.top;
+  assert.ok(w * h < 100000);
+  return image(w, h, 3, new Uint8Array(w * h * 3).fill(160), b.left, b.top);
+};
+for (const id of ['full', 'only', 'cancel'])
+  params[id] = {
+    addEventListener(type, fn) {
+      this[type] = fn;
+    },
+  };
+dialog.querySelectorAll = () => [{ checked: true, getAttribute: () => mode }];
+async function launchBurst(action) {
+  written = undefined;
+  dialog.action = action;
+  dialog.showModal = () => params[action].click();
+  const before = alerts.length;
+  await vm.runInNewContext('(async()=>{\n' + burst + '\n})()', {
+    require: () => ps,
+    document: {
+      body,
+      createElement: () => dialog,
+      getElementById: (id) => params[id] ?? { value: undefined },
+    },
+  });
+  assert.equal(alerts.length, before, alerts.at(-1));
+}
+await launchBurst('cancel');
+assert.equal(written, undefined);
+for (mode of modes) {
+  await launchBurst('only');
+  assert.ok(written.left <= 40100 && written.top <= 12000);
+  assert.ok(
+    written.bytes.some((v, i) => i % 4 === 3 && v > 0),
+    mode,
+  );
+  await launchBurst('full');
+  assert.ok(written.bytes.length > 40000);
+}
+console.log('Offline burst: selection placement, cancel, five modes and both outputs passed');

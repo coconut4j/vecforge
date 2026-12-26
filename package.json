@@ -12,6 +12,7 @@
     "test:glass": "npm run build:glass && node scripts/test-glass.mjs"
   },
   "dependencies": {
+    "dompurify": "^3.5.2",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

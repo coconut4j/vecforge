@@ -1,3 +1,4 @@
+import { BurstView } from './burst/BurstView';
 import { GlassView } from './glass/GlassView';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Layers } from 'lucide-react';
@@ -87,8 +88,9 @@ function applyPaletteToComposerLayers(layers: ComposerLayer[], colors: string[])
   });
 }
 
-function readInitialRouteFromHash(): { mode: 'glass' | 'outline' | 'gallery' | 'composer' | 'generator'; genId: string | null } {
+function readInitialRouteFromHash(): { mode: 'burst' | 'glass' | 'outline' | 'gallery' | 'composer' | 'generator'; genId: string | null } {
   const hash = window.location.hash.replace(/^#/, '');
+  if (hash === 'burst') return { mode: 'burst', genId: null };
   if (hash === 'glass') return { mode: 'glass', genId: null };
   if (hash === 'outline') return { mode: 'outline', genId: null };
   if (!hash) return { mode: 'gallery', genId: null };
@@ -104,6 +106,7 @@ function readInitialRouteFromHash(): { mode: 'glass' | 'outline' | 'gallery' | '
 
 export const App: React.FC = () => {
   const initRoute = readInitialRouteFromHash();
+  const [burstOpen, setBurstOpen] = useState(initRoute.mode === 'burst');
   const [glassOpen, setGlassOpen] = useState(initRoute.mode === 'glass');
   const [outlineOpen, setOutlineOpen] = useState(initRoute.mode === 'outline');
   const [composerOpen, setComposerOpen] = useState<boolean>(initRoute.mode === 'composer');
@@ -177,7 +180,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     try {
-      if (glassOpen) {
+      if (burstOpen) {
+        window.history.replaceState(null, '', '#burst');
+      } else if (glassOpen) {
         window.history.replaceState(null, '', '#glass');
       } else if (outlineOpen) {
         window.history.replaceState(null, '', '#outline');
@@ -191,11 +196,12 @@ export const App: React.FC = () => {
     } catch {
       // Ignore SecurityError in strict file:// environments
     }
-  }, [activeId, composerOpen, outlineOpen, glassOpen]);
+  }, [activeId, composerOpen, outlineOpen, glassOpen, burstOpen]);
 
   useEffect(() => {
     const onHashChange = () => {
       const r = readInitialRouteFromHash();
+      setBurstOpen(r.mode === 'burst');
       setGlassOpen(r.mode === 'glass');
       setOutlineOpen(r.mode === 'outline');
       setComposerOpen(r.mode === 'composer');
@@ -746,6 +752,7 @@ export const App: React.FC = () => {
     />
   );
 
+  if (burstOpen) return <BurstView source={currentScene?.toSvgString()} onBack={() => setBurstOpen(false)} />;
   if (glassOpen) return <GlassView onBack={() => setGlassOpen(false)} />;
   if (outlineOpen) return (
     <>
@@ -802,6 +809,7 @@ export const App: React.FC = () => {
           generators={GENERATORS}
           composerCount={composerLayers.length}
           onSelect={handleSelectGenerator}
+          onOpenBurst={() => setBurstOpen(true)}
           onOpenGlass={() => setGlassOpen(true)}
           onOpenOutline={() => setOutlineOpen(true)}
           onOpenComposer={() => setComposerOpen(true)}
@@ -853,6 +861,7 @@ export const App: React.FC = () => {
           <span>多层拼装台 ({composerLayers.length})</span>
         </button>
 
+        <button className="shrink-0 text-xs bg-cyan-950 text-cyan-200 px-2 h-8 rounded-lg cursor-pointer" onClick={() => setBurstOpen(true)}>破碎与扩散</button>
         <select aria-label="切换素材" value={['pixelSticker', 'pixelType', 'pixelIcon'].includes(activeGenerator.id) ? 'pixelSticker' : activeGenerator.id} onChange={e => handleSelectGenerator(e.target.value)}
           className="min-w-0 max-w-xs h-8 rounded-lg bg-zinc-900 border border-zinc-800 px-2 text-xs">
           {CATEGORIES.slice(1).map(cat => <optgroup key={cat.id} label={cat.label}>

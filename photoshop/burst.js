@@ -1,0 +1,179 @@
+import { readPixels, writePixels } from './engine';
+import { field } from '../src/glass/optics';
+import { preset, fragments, direction, trails, unit } from '../src/burst/geometry';
+const { app, core, constants } = require('photoshop');
+
+// Scan convert convex polygons at pixel centers with half-open edges.
+function fill(points, w, h, paint) {
+  const ys = points.map((p) => p[1]);
+  const bottom = Math.min(h, Math.ceil(Math.max(...ys) - 0.5));
+  for (let y = Math.max(0, Math.ceil(Math.min(...ys) - 0.5)); y < bottom; y++) {
+    let l = Infinity,
+      r = -Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const [x0, y0] = points[i],
+        [x1, y1] = points[(i + 1) % points.length];
+      if (y0 > y + 0.5 === y1 > y + 0.5) continue;
+      const x = x0 + ((x1 - x0) * (y + 0.5 - y0)) / (y1 - y0);
+      l = Math.min(x, l);
+      r = Math.max(x, r);
+    }
+    for (let x = Math.max(0, Math.ceil(l - 0.5)); x < Math.min(w, r - 0.5); x++)
+      paint(x, y, 4 * (y * w + x));
+  }
+}
+
+function pixels(src, mask, w, h, box, p, only) {
+  const out = new Uint8Array(w * h * 4);
+  if (p.mode === 'pulse') {
+    const f = field(w, h, p, 'custom', mask);
+    const spacing = Math.max(1, (Math.min(box.w, box.h) * p.gap) / 100);
+    for (let i = 0; i < f.length; i++) {
+      const n = Math.ceil(-f[i] / spacing);
+      if (n < 1 || n > p.bands || -f[i] < (n - p.width / 100) * spacing) continue;
+      const c = n % 2 ? p.color : p.accent;
+      for (let j = 0; j < 3; j++) out[4 * i + j] = parseInt(c.slice(j * 2 + 1, j * 2 + 3), 16);
+      out[4 * i + 3] = 255 * (1 - (((n - 1) / p.bands) * p.fade) / 100);
+    }
+  } else if (p.mode === 'trail') {
+    const { u, v } = direction(p);
+    for (const { points, x, y, l, rgb } of trails(src, mask, w, box, p)) {
+      fill(points, w, h, (a, b, k) => {
+        out.set(rgb, k);
+        out[k + 3] = 255 * (1 - (p.fade / 100) * unit(((a - x) * u + (b - y) * v) / l));
+      });
+    }
+  } else {
+    for (const { points, moving, cos, sin, dx, dy, alpha } of fragments(box, p)) {
+      if (!moving && only) continue;
+      const rotated = points.map(([x, y]) => [cos * x - sin * y + dx, sin * x + cos * y + dy]);
+      fill(rotated, w, h, (x, y, k) => {
+        const a = x + 0.5 - dx,
+          b = y + 0.5 - dy;
+        const sx = Math.floor(cos * a + sin * b),
+          sy = Math.floor(-sin * a + cos * b);
+        if (sx < 0 || sx >= w || sy < 0 || sy >= h) return;
+        const i = sy * w + sx;
+        if (!mask[i]) return;
+        out[k] = src[4 * i];
+        out[k + 1] = src[4 * i + 1];
+        out[k + 2] = src[4 * i + 2];
+        out[k + 3] = mask[i] * alpha;
+      });
+    }
+  }
+  if (!only && p.mode !== 'shards') {
+    for (let i = 0; i < mask.length; i++)
+      if (mask[i]) {
+        const k = i * 4;
+        out[k] = src[k];
+        out[k + 1] = src[k + 1];
+        out[k + 2] = src[k + 2];
+        out[k + 3] = mask[i];
+      }
+  }
+  return out;
+}
+
+async function apply(ctx, p, only) {
+  const doc = app.activeDocument;
+  if (
+    doc.mode !== constants.DocumentMode.RGB ||
+    doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT
+  )
+    throw Error('请使用 RGB 8 位文档。');
+  const b = doc.selection?.bounds;
+  if (!b) throw Error('请先建立局部选区。');
+  const x = Math.max(0, Math.floor(b.left)),
+    y = Math.max(0, Math.floor(b.top));
+  const width = Math.min(doc.width, Math.ceil(b.right)) - x,
+    height = Math.min(doc.height, Math.ceil(b.bottom)) - y;
+  if (!(width > 0 && height > 0)) throw Error('选区在画布外。');
+  const { u, v } = direction(p);
+  const length = (Math.max(width, height) * p.length) / 100;
+  const side = p.mode === 'shards' ? (length * p.spread) / 100 : 0;
+  const extra =
+    p.mode === 'pulse'
+      ? (Math.min(width, height) * p.gap * p.bands) / 100
+      : Math.max(width, height) * 0.08;
+  const margin = (d, n) =>
+    Math.ceil(3 + extra + (p.mode === 'pulse' ? 0 : Math.max(0, d) * length + Math.abs(n) * side));
+  const area = {
+    left: Math.max(0, x - margin(-u, v)),
+    top: Math.max(0, y - margin(-v, u)),
+    right: Math.min(doc.width, x + width + margin(u, v)),
+    bottom: Math.min(doc.height, y + height + margin(v, u)),
+  };
+  const w = area.right - area.left,
+    h = area.bottom - area.top;
+  if (w * h > 24000000) throw Error('选区含效果边距超过 2400 万像素，请减小选区或距离。');
+  const mask = await readPixels(doc, true, area);
+  const src = only && p.mode === 'pulse' ? null : await readPixels(doc, false, area);
+  if (ctx.isCancelled) return;
+  const box = { x: x - area.left, y: y - area.top, w: width, h: height };
+  const result = pixels(src, mask, w, h, box, p, only);
+  if (ctx.isCancelled) return;
+  const label = { pulse: '轮廓扩散', shards: '定向破碎', trail: '取色拖尾' }[p.mode];
+  await writePixels(ctx, doc, area, result, 'VecForge · ' + label + (only ? ' · 特效' : ' · 合成'));
+}
+
+export async function openBurst() {
+  let dialog;
+  try {
+    if (!app.documents.length || !app.activeDocument.selection?.bounds)
+      throw Error('请先打开图片并建立局部选区。');
+    dialog = document.createElement('dialog');
+    const sliders = [
+      ['angle', '方向 °', -180, 180],
+      ['length', '飞散或拖尾距离 %', 1, 85],
+      ['count', '碎片或拖尾密度', 12, 480],
+      ['start', '起碎点 %', 0, 90],
+      ['spread', '散开或收尖 %', 0, 100],
+      ['turn', '旋转 °', 0, 180],
+      ['seed', '随机种子', 1, 999],
+      ['bands', '扩散层数', 1, 10],
+      ['gap', '扩散间距 %', 1, 10],
+      ['width', '扩散线宽 %', 5, 100],
+      ['fade', '渐隐 %', 0, 100],
+    ];
+    dialog.innerHTML =
+      '<sp-heading size="S">VecForge · 轮廓与破碎</sp-heading>' +
+      '<sp-radio-group column><sp-radio value="triangle" checked>三角破碎</sp-radio><sp-radio value="block">方块破碎</sp-radio><sp-radio value="strip">横切片</sp-radio><sp-radio value="trail">取色拖尾</sp-radio><sp-radio value="pulse">轮廓扩散</sp-radio></sp-radio-group>' +
+      '<div style="height:320px;width:400px;overflow:auto">' +
+      sliders
+        .map(
+          ([key, label, min, max]) =>
+            `<sp-slider style="width:360px;margin-bottom:8px" id="${key}" min="${min}" max="${max}" value="${preset[key]}"><sp-label slot="label">${label}</sp-label></sp-slider>`,
+        )
+        .join('') +
+      '</div><footer><sp-button id="cancel">取消</sp-button><sp-button id="only">仅特效</sp-button><sp-button id="full" variant="cta">完整效果</sp-button></footer>';
+    document.body.appendChild(dialog);
+    let request;
+    for (const id of ['cancel', 'only', 'full'])
+      document.getElementById(id).addEventListener('click', () => {
+        if (id !== 'cancel') {
+          const type = Array.from(dialog.querySelectorAll('sp-radio'))
+            .find((r) => r.checked)
+            ?.getAttribute('value');
+          const p = { ...preset };
+          if (type === 'pulse' || type === 'trail') p.mode = type;
+          else p.kind = type || 'triangle';
+          for (const [key, , min, max] of sliders) {
+            const n = Number(document.getElementById(key).value);
+            if (Number.isFinite(n)) p[key] = Math.round(Math.min(max, Math.max(min, n)));
+          }
+          request = { p, only: id === 'only' };
+        }
+        dialog.close();
+      });
+    await dialog.showModal();
+    if (request)
+      await core.executeAsModal((ctx) => apply(ctx, request.p, request.only), {
+        commandName: 'VecForge Burst',
+      });
+  } catch (e) {
+    await app.showAlert('VecForge Burst · ' + (e.message || String(e)));
+  } finally {
+    if (dialog?.parentNode) dialog.parentNode.removeChild(dialog);
+  }
+}
