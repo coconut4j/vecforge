@@ -1,0 +1,182 @@
+.glass-lab {
+  height: 100dvh;
+  background: #0c0d12;
+  color: #e8e9f2;
+  font-size: 13px;
+  overflow: auto;
+  color-scheme: dark;
+}
+.glass-lab header,
+.glass-lab .tools,
+.glass-lab button,
+.glass-lab .upload {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.glass-lab header {
+  height: 60px;
+  padding: 0 20px;
+  border-bottom: 1px solid #292b34;
+}
+.glass-lab h1 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.glass-lab main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 338px;
+  height: calc(100% - 60px);
+}
+.glass-lab section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 22px;
+  min-height: 0;
+}
+.glass-lab .tools {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.glass-lab .stage {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  container-type: size;
+}
+.glass-lab canvas {
+  max-height: 100cqh;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  touch-action: none;
+  cursor: grab;
+  border-radius: 12px;
+}
+.glass-lab canvas:active {
+  cursor: grabbing;
+}
+.glass-lab aside {
+  overflow: auto;
+  padding: 0 18px;
+  background: #15161c;
+  border-left: 1px solid #292b34;
+}
+.glass-lab h2 {
+  font-weight: 600;
+  font-size: 14px;
+  margin: 18px 0 10px;
+}
+.glass-lab .choices {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.glass-lab button,
+.glass-lab .upload,
+.glass-lab select,
+.glass-lab input[type='text'] {
+  background: #21232c;
+  border: 1px solid #30323f;
+  border-radius: 8px;
+  color: #d3d5df;
+  cursor: pointer;
+  padding: 7px 11px;
+  justify-content: center;
+}
+.glass-lab button:hover,
+.glass-lab .upload:hover,
+.glass-lab button[aria-pressed='true'] {
+  background: #303850;
+  color: #cae1ff;
+  border-color: #729ff7;
+}
+.glass-lab .choices button {
+  padding: 8px 0;
+  font-size: 12px;
+}
+.glass-lab input[type='text'] {
+  width: 100%;
+  margin-bottom: 10px;
+  cursor: text;
+}
+.glass-lab .range {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) 45px;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  color: #c6c9d7;
+}
+.glass-lab input[type='range'] {
+  width: 100%;
+  accent-color: #9abfff;
+}
+.glass-lab output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.glass-lab footer {
+  position: sticky;
+  bottom: 0;
+  background: #15161c;
+  padding: 12px 0;
+  border-top: 1px solid #30323f;
+  text-align: center;
+}
+.glass-lab select {
+  flex: 1;
+  padding: 6px;
+}
+.glass-lab p {
+  color: #acafbf;
+  font-size: 12px;
+  text-align: center;
+  margin: 6px 0;
+}
+.glass-lab .save {
+  background: #adcaff;
+  color: #15213a;
+  width: 100%;
+  font-weight: 600;
+  padding: 10px;
+}
+.glass-lab .save:hover {
+  background: #cee2ff;
+  color: #15213a;
+}
+@media (max-width: 800px) {
+  .glass-lab main {
+    display: block;
+    height: auto;
+  }
+  .glass-lab section {
+    height: 54dvh;
+    min-height: 355px;
+    padding: 10px;
+    gap: 6px;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #0c0d12;
+  }
+  .glass-lab aside {
+    overflow: visible;
+    padding-top: 1px;
+  }
+  .glass-lab footer {
+    position: static;
+  }
+  .glass-lab header {
+    padding: 0 8px;
+  }
+  .glass-lab button,
+  .glass-lab .upload {
+    padding: 6px;
+  }
+}

@@ -1,3 +1,4 @@
+import { GlassView } from './glass/GlassView';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Layers } from 'lucide-react';
 import { displayCategory, GENERATORS, GENERATOR_MAP } from './generators';
@@ -86,8 +87,9 @@ function applyPaletteToComposerLayers(layers: ComposerLayer[], colors: string[])
   });
 }
 
-function readInitialRouteFromHash(): { mode: 'outline' | 'gallery' | 'composer' | 'generator'; genId: string | null } {
+function readInitialRouteFromHash(): { mode: 'glass' | 'outline' | 'gallery' | 'composer' | 'generator'; genId: string | null } {
   const hash = window.location.hash.replace(/^#/, '');
+  if (hash === 'glass') return { mode: 'glass', genId: null };
   if (hash === 'outline') return { mode: 'outline', genId: null };
   if (!hash) return { mode: 'gallery', genId: null };
   if (hash === 'composer' || hash === 'mode=composer') {
@@ -102,6 +104,7 @@ function readInitialRouteFromHash(): { mode: 'outline' | 'gallery' | 'composer' 
 
 export const App: React.FC = () => {
   const initRoute = readInitialRouteFromHash();
+  const [glassOpen, setGlassOpen] = useState(initRoute.mode === 'glass');
   const [outlineOpen, setOutlineOpen] = useState(initRoute.mode === 'outline');
   const [composerOpen, setComposerOpen] = useState<boolean>(initRoute.mode === 'composer');
   const [activeId, setActiveId] = useState<string | null>(initRoute.genId);
@@ -174,7 +177,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     try {
-      if (outlineOpen) {
+      if (glassOpen) {
+        window.history.replaceState(null, '', '#glass');
+      } else if (outlineOpen) {
         window.history.replaceState(null, '', '#outline');
       } else if (composerOpen) {
         window.history.replaceState(null, '', '#composer');
@@ -186,11 +191,12 @@ export const App: React.FC = () => {
     } catch {
       // Ignore SecurityError in strict file:// environments
     }
-  }, [activeId, composerOpen, outlineOpen]);
+  }, [activeId, composerOpen, outlineOpen, glassOpen]);
 
   useEffect(() => {
     const onHashChange = () => {
       const r = readInitialRouteFromHash();
+      setGlassOpen(r.mode === 'glass');
       setOutlineOpen(r.mode === 'outline');
       setComposerOpen(r.mode === 'composer');
       setActiveId(r.genId);
@@ -740,6 +746,7 @@ export const App: React.FC = () => {
     />
   );
 
+  if (glassOpen) return <GlassView onBack={() => setGlassOpen(false)} />;
   if (outlineOpen) return (
     <>
       <OutlineView onBack={() => setOutlineOpen(false)} onDecorate={(outline,w,h) => {
@@ -795,6 +802,7 @@ export const App: React.FC = () => {
           generators={GENERATORS}
           composerCount={composerLayers.length}
           onSelect={handleSelectGenerator}
+          onOpenGlass={() => setGlassOpen(true)}
           onOpenOutline={() => setOutlineOpen(true)}
           onOpenComposer={() => setComposerOpen(true)}
         />

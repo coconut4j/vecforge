@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 5,
+  "id": "site.coconut4j.vecforge.glass",
+  "name": "VecForge Glass",
+  "version": "0.1.0",
+  "main": "index.html",
+  "host": { "app": "PS", "minVersion": "25.0.0", "data": { "apiVersion": 2 } },
+  "entrypoints": [{
+    "type": "panel",
+    "id": "glass",
+    "label": { "default": "VecForge Glass" },
+    "minimumSize": { "width": 260, "height": 320 },
+    "preferredDockedSize": { "width": 310, "height": 650 },
+    "preferredFloatingSize": { "width": 330, "height": 690 }
+  }]
+}

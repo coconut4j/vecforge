@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ScanLine, Search, Layers, ArrowUpRight, X, Sparkles } from 'lucide-react';
+import { Droplets, ScanLine, Search, Layers, ArrowUpRight, X, Sparkles } from 'lucide-react';
 import { GeneratorDefinition } from '../core/types';
 
 import { displayCategory } from '../generators';
@@ -9,6 +9,7 @@ interface GalleryViewProps {
   composerCount: number;
   onSelect: (id: string) => void;
   onOpenComposer: () => void;
+  onOpenGlass: () => void;
   onOpenOutline: () => void;
 }
 
@@ -68,6 +69,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   composerCount,
   onSelect,
   onOpenComposer,
+  onOpenGlass,
   onOpenOutline,
 }) => {
   const [category, setCategory] = useState<string>('all');
@@ -128,8 +130,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     <div className="h-screen w-screen overflow-y-auto bg-zinc-950 text-zinc-100">
       <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8">
         <h1 className="text-2xl font-semibold tracking-tight mb-5">素材生成工作台</h1>
-        <div className="grid sm:grid-cols-2 gap-3 mb-9">
-          {[{ label: '图片外轮廓', detail: '从图片提取外边缘，导出 SVG', icon: ScanLine, open: onOpenOutline },
+        <div className="grid sm:grid-cols-3 gap-3 mb-9">
+          {[{ label: '液态玻璃工坊', detail: '背景折射、玻璃文字与分层导出', icon: Droplets, open: onOpenGlass },
+            { label: '图片外轮廓', detail: '从图片提取外边缘，导出 SVG', icon: ScanLine, open: onOpenOutline },
             { label: '多层拼装台', detail: `组合素材与图层 · 当前 ${composerCount} 层`, icon: Layers, open: onOpenComposer }
           ].map(({label, detail, icon: Icon, open}) => <button key={label} onClick={open}
             className="group flex items-center gap-4 p-5 text-left rounded-xl border border-indigo-400/25 bg-indigo-950/40 hover:bg-indigo-950">
