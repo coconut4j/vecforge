@@ -259,9 +259,7 @@ ps.imaging.getPixels = ({ layerID, sourceBounds: b, applyAlpha }) => {
     const x = i % 100,
       y = Math.floor(i / 100);
     data.set(
-      layerID === 879
-        ? [255, 255, 255, 255]
-        : [x * 2, y * 2, 180, Math.hypot(x - 50, y - 50) < 45 ? 255 : 0],
+      layerID === 879 ? [255, 255, 255, 255] : [x * 2, y * 2, 180, Math.hypot(x - 50, y - 50) < 45 ? 255 : 0],
       i * 4,
     );
   }
@@ -307,3 +305,56 @@ for (let style = 0; style < 5; style++) {
 }
 assert.equal(variants.size, 5);
 console.log('Offline effects: source and MAP layers, alpha, offset and five text transforms passed');
+
+const [source, front] = doc.layers;
+front.visible = true;
+source.visible = true;
+doc.layers = [front, source];
+ps.constants.ElementPlacement = { PLACEAFTER: 'after' };
+let placed = false;
+doc.createLayer = () => ({
+  id: 42,
+  move(l, where) {
+    assert.equal(l.id, front.id);
+    assert.equal(where, 'after');
+    placed = true;
+  },
+});
+const originalRead = ps.imaging.getPixels;
+ps.imaging.getPixels = (options) => {
+  if (options.layerID === source.id) return originalRead(options);
+  assert.equal(options.layerID, front.id);
+  return image(20, 100, 4, new Uint8Array(8000).fill(255), 40140, 12000);
+};
+await runFX(4);
+assert.ok(placed && source.visible);
+doc.selection = null;
+doc.activeLayers = [front, source];
+await runFX(4);
+assert.equal(source.visible, false);
+assert.ok(written.top < 12000);
+const { wrapStrip, wrapDefaults } = await import('../photoshop/wrap.js');
+const strip = new Uint8Array(120 * 60 * 4),
+  mask = new Uint8Array(strip.length);
+for (let x = 0; x < 120; x++) {
+  for (const y of [25, 34]) strip[(y * 120 + x) * 4 + 3] = 255;
+  for (let y = 25; y < 35; y++) if (x >= 50 && x <= 70) mask[(y * 120 + x) * 4 + 3] = 255;
+}
+function rows(x, opts) {
+  const data = wrapStrip(strip, mask, 120, 60, 25, 10, {
+    ...wrapDefaults,
+    lift: 50,
+    lead: 200,
+    squeeze: 0,
+    ...opts,
+  });
+  return Array.from({ length: 60 }, (_, y) => y).filter((y) => data[(y * 120 + x) * 4 + 3] > 0);
+}
+assert.deepEqual(rows(10), [25, 34]);
+assert.deepEqual(rows(60), [20, 29]);
+assert.deepEqual(rows(60, { lift: -50 }), [30, 39]);
+assert.deepEqual(rows(40, { lead: 50 }), [25, 34]);
+assert.deepEqual(rows(40), rows(80));
+assert.notDeepEqual(rows(40), rows(40, { curve: 100 }));
+assert.notDeepEqual(rows(60), rows(60, { squeeze: 50 }));
+console.log('Portrait wrap: layer order, visibility, lead, arc, direction and foreshortening passed');

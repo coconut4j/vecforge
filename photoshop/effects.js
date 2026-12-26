@@ -1,15 +1,14 @@
+import { pair, wrapStrip, wrapDefaults } from './wrap';
 import { chrome, deform, initial, styles, finishes } from '../src/effects/kernel';
 import { readPixels, writePixels } from './engine';
 const { app, core, constants } = require('photoshop');
-const names = ['水波置换', 'MAP 图层置换', '液态金属', '动态文字'];
+const names = ['水波置换', 'MAP 图层置换', '液态金属', '动态文字', '立绘绕字'];
 
 async function apply(ctx, mode, p) {
   const doc = app.activeDocument,
-    layer = doc.activeLayers[0];
-  if (
-    doc.mode !== constants.DocumentMode.RGB ||
-    doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT
-  )
+    layers = mode === 4 ? pair(doc) : null,
+    layer = layers?.source ?? doc.activeLayers[0];
+  if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
     throw Error('请使用 RGB 8 位文档。');
   if (!layer) throw Error('请选择原图层。');
   const selection = doc.selection?.bounds;
@@ -19,13 +18,18 @@ async function apply(ctx, mode, p) {
   const width = Math.min(doc.width, Math.ceil(b.right)) - x,
     height = Math.min(doc.height, Math.ceil(b.bottom)) - y;
   if (!(width > 0 && height > 0)) throw Error('图层没有可处理区域。');
-  const extra =
-    mode === 3 ? Math.ceil(height * 0.8) : mode === 2 ? 2 : Math.ceil(Math.min(width, height) * 0.24);
+  const extra = layers
+    ? Math.ceil((height * Math.abs(p.lift)) / 100) + 2
+    : mode === 3
+      ? Math.ceil(height * 0.8)
+      : mode === 2
+        ? 2
+        : Math.ceil(Math.min(width, height) * 0.24);
   const area = {
-    left: Math.max(0, x - (mode === 3 ? 0 : extra)),
-    right: Math.min(doc.width, x + width + (mode === 3 ? 0 : extra)),
-    top: Math.max(0, y - extra),
-    bottom: Math.min(doc.height, y + height + extra),
+    left: Math.max(0, x - (layers || mode === 3 ? 0 : extra)),
+    right: Math.min(doc.width, x + width + (layers || mode === 3 ? 0 : extra)),
+    top: Math.max(0, y - (layers && p.lift < 0 ? 0 : extra)),
+    bottom: Math.min(doc.height, y + height + (layers && p.lift >= 0 ? 0 : extra)),
   };
   const w = area.right - area.left,
     h = area.bottom - area.top;
@@ -51,6 +55,18 @@ async function apply(ctx, mode, p) {
   if (!inside) throw Error('没有找到不透明内容，请检查选区和图层。');
   if (alpha && !outside) throw Error('金属效果需要透明轮廓或局部选区。');
   if (ctx.isCancelled) return;
+  if (layers) {
+    const silhouette = await readPixels(doc, false, area, layers.front.id);
+    const result = wrapStrip(src, silhouette, w, h, y - area.top, height, p);
+    if (ctx.isCancelled) return;
+    if (!result.some((value, index) => index % 4 === 3 && value))
+      throw Error('变形结果超出画布，请减小弧高或移动素材。');
+    await writePixels(ctx, doc, area, result, 'VecForge · 立绘绕字', async (output) => {
+      await output.move(layers.front, constants.ElementPlacement.PLACEAFTER);
+      if (!selection) layer.visible = false;
+    });
+    return;
+  }
   const out = alpha
     ? chrome(alpha, w, h, p)
     : deform(src, w, h, p, mode === 3, map, { x: x - area.left, y: y - area.top, w: width, h: height });
@@ -62,6 +78,12 @@ export async function openEffects() {
   try {
     if (!app.documents.length) throw Error('请先打开文档。');
     dialog = document.createElement('dialog');
+    const controls = [
+      ['lift', '弧高 % · 正向上，负向下', -150, 150],
+      ['lead', '提前距离 % · 越大越早起弯', 10, 600],
+      ['curve', '弧线收紧 · 越大越贴近边缘', 0, 100],
+      ['squeeze', '近处压扁 %', 0, 70],
+    ];
     const sliders = [
       ['amount', '强度 %', -95, 95],
       ['cycles', '周期', 1, 12],
@@ -71,22 +93,28 @@ export async function openEffects() {
       ['contrast', '金属对比度 %', 50, 180],
     ];
     const group = (id, items) =>
-      `<sp-radio-group column id="${id}">${items.map((v, i) => `<sp-radio value="${i}" ${i ? '' : 'checked'}>${v}</sp-radio>`).join('')}</sp-radio-group>`;
-    dialog.innerHTML =
-      '<sp-heading size="S">VecForge · 变形与材质</sp-heading>' +
-      group('mode', names) +
-      '<div style="height:360px;width:410px;overflow:auto">' +
-      sliders
+      `<sp-radio-group column id="${id}">${items.map((v, i) => `<sp-radio value="${id === 'mode' ? names.length - 1 - i : i}" ${i ? '' : 'checked'}>${v}</sp-radio>`).join('')}</sp-radio-group>`;
+    const render = (list, values) =>
+      list
         .map(
           ([key, label, min, max]) =>
-            `<sp-slider style="width:370px;margin-bottom:8px" id="${key}" min="${min}" max="${max}" value="${initial[key]}"><sp-label slot="label">${label}</sp-label></sp-slider>`,
+            `<sp-slider style="width:370px;margin-bottom:8px" id="${key}" min="${min}" max="${max}" value="${values[key]}"><sp-label slot="label">${label}</sp-label></sp-slider>`,
         )
-        .join('') +
+        .join('');
+    dialog.innerHTML =
+      '<sp-heading size="S">VecForge · 变形与材质</sp-heading>' +
+      group('mode', [...names].reverse()) +
+      '<div style="height:340px;width:410px;overflow:auto">' +
+      '<div id="wrapPanel"><sp-body>上层 B 透明立绘，下层 A 文字或图案。选 A 或同时选中两层。百分比以 A 高度为准。</sp-body>' +
+      render(controls, wrapDefaults) +
+      '<sp-body>无选区时自动隐藏原 A。有选区时保留原 A 可见。</sp-body></div>' +
+      '<div id="classicPanel" style="display:none">' +
+      render(sliders, initial) +
       '<sp-body>金属材质</sp-body>' +
       group('finish', finishes) +
       '<sp-body>文字样式</sp-body>' +
       group('style', styles) +
-      '</div>' +
+      '</div></div>' +
       '<footer><sp-button id="cancel">取消</sp-button><sp-button id="apply" variant="cta">生成新图层</sp-button></footer>';
     document.body.appendChild(dialog);
     const el = (id) => document.getElementById(id);
@@ -96,11 +124,16 @@ export async function openEffects() {
           .find((r) => r.checked)
           ?.getAttribute('value') || 0,
       );
+    el('mode').addEventListener?.('change', () => {
+      const wrap = choice('mode') === 4;
+      el('wrapPanel').style.display = wrap ? 'block' : 'none';
+      el('classicPanel').style.display = wrap ? 'none' : 'block';
+    });
     let request;
     el('cancel').addEventListener('click', () => dialog.close());
     el('apply').addEventListener('click', () => {
-      const p = { ...initial, finish: choice('finish'), style: choice('style') };
-      for (const [key, , min, max] of sliders) {
+      const p = { ...initial, ...wrapDefaults, finish: choice('finish'), style: choice('style') };
+      for (const [key, , min, max] of [...sliders, ...controls]) {
         const v = Number(el(key).value);
         if (Number.isFinite(v)) p[key] = Math.round(Math.min(max, Math.max(min, v)));
       }

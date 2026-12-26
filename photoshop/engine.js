@@ -102,7 +102,7 @@ async function generate(ctx, pass, shape, p) {
   await writePixels(ctx, doc, area, rgba, name);
 }
 
-export async function writePixels(ctx, doc, area, rgba, name) {
+export async function writePixels(ctx, doc, area, rgba, name, arrange) {
   const w = area.right - area.left,
     h = area.bottom - area.top;
   const data = await imaging.createImageDataFromBuffer(new Uint8Array(rgba.buffer), {
@@ -126,6 +126,7 @@ export async function writePixels(ctx, doc, area, rgba, name) {
         replace: true,
         commandName: name,
       });
+      if (arrange && !ctx.isCancelled) await arrange(layer);
       success = !ctx.isCancelled;
     } finally {
       await ctx.hostControl.resumeHistory(history, success);
