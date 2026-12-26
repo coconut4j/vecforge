@@ -91,7 +91,7 @@ function applyPaletteToComposerLayers(layers: ComposerLayer[], colors: string[])
 
 function readInitialRouteFromHash(): { mode: Mode | 'burst' | 'glass' | 'outline' | 'gallery' | 'composer' | 'generator'; genId: string | null } {
   const hash = window.location.hash.replace(/^#/, '');
-  if (hash === 'warp'||hash==='metal'||hash==='type') return {mode:hash,genId:null};
+  if (hash==='metal'||hash==='type') return {mode:hash,genId:null};
   if (hash === 'burst') return { mode: 'burst', genId: null };
   if (hash === 'glass') return { mode: 'glass', genId: null };
   if (hash === 'outline') return { mode: 'outline', genId: null };
@@ -108,7 +108,7 @@ function readInitialRouteFromHash(): { mode: Mode | 'burst' | 'glass' | 'outline
 
 export const App: React.FC = () => {
   const initRoute = readInitialRouteFromHash();
-  const [effect,setEffect]=useState<Mode|null>(['warp','metal','type'].includes(initRoute.mode)?initRoute.mode as Mode:null);
+  const [effect,setEffect]=useState<Mode|null>(['metal','type'].includes(initRoute.mode)?initRoute.mode as Mode:null);
   const [burstOpen, setBurstOpen] = useState(initRoute.mode === 'burst');
   const [glassOpen, setGlassOpen] = useState(initRoute.mode === 'glass');
   const [outlineOpen, setOutlineOpen] = useState(initRoute.mode === 'outline');
@@ -205,7 +205,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const onHashChange = () => {
       const r = readInitialRouteFromHash();
-      setEffect(['warp','metal','type'].includes(r.mode)?r.mode as Mode:null);
+      setEffect(['metal','type'].includes(r.mode)?r.mode as Mode:null);
       setBurstOpen(r.mode === 'burst');
       setGlassOpen(r.mode === 'glass');
       setOutlineOpen(r.mode === 'outline');

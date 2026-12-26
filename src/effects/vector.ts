@@ -1,7 +1,6 @@
 import svgpath from 'svgpath';
 import { simplifyMaskLoops, traceMaskLoops } from '../core/silhouette';
-import { vector } from '../burst/svg';
-import { envelope, palettes, stops, shift, type Params } from './kernel';
+import { envelope, palettes, stops, type Params } from './kernel';
 export const W = 1400,
   H = 760;
 const fmt = (v: number) => +v.toFixed(2);
@@ -112,104 +111,4 @@ export function metal(d: string, p: Params) {
  <use href="#form" fill="url(#face)" stroke="url(#rim)" stroke-width="${bevel * 0.42}"/>
  <g clip-path="url(#cut)">${waves}<use href="#form" fill="none" stroke="url(#rim)" stroke-width="${bevel}"/></g>
  <use href="#form" fill="none" stroke="${colors[2]}" stroke-width="1.7"/></g>`);
-}
-export function displacement(
-  p: Params,
-  map: Uint8ClampedArray | undefined,
-  raw: string,
-  ink: string,
-  count: number,
-  mesh: boolean,
-) {
-  const project = (x: number, y: number) => {
-    const [dx, dy] = shift(x, y, W, H, p, map);
-    return [x + dx, y + dy];
-  };
-  if (!raw) {
-    let d = '';
-    for (let j = 0; j <= count; j++) {
-      const y = 130 + (j * 500) / count;
-      d += bend('M110 ' + y + 'H1290', project);
-      if (mesh) d += bend('M' + (110 + (j * 1180) / count) + ' 130V630', project);
-    }
-    return wrap(
-      `<path stroke="${ink}" fill="none" stroke-width="${Math.min(5, 190 / count)}" stroke-linejoin="round" d="${d}"/>`,
-    );
-  }
-  const { root, w, h } = vector(raw);
-  if (root.querySelector('text,use,svg,mask,clipPath,filter,pattern'))
-    throw Error('复杂 SVG 请先展开蒙版、转曲，或用位图模式导入。');
-  const vb = root.getAttribute('viewBox')!.trim().split(/[ ,]+/).map(Number);
-  const k = Math.min(1160 / w, 510 / h);
-  const tx = (W - w * k) / 2 - vb[0] * k,
-    ty = (H - h * k) / 2 - vb[1] * k;
-  const walk = (node: Element, parents: string) => {
-    const transform = parents + ' ' + (node.getAttribute('transform') || '');
-    node.removeAttribute('transform');
-    if (node.localName === 'defs') return;
-    if (['svg', 'g'].includes(node.localName)) {
-      for (const child of [...node.children]) walk(child, transform);
-      return;
-    }
-    if (!['path', 'polygon', 'polyline', 'line', 'rect', 'circle', 'ellipse'].includes(node.localName))
-      return;
-
-    let d = node.getAttribute('d') || '';
-    if (node.localName !== 'path') {
-      const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      host.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none';
-      host.setAttribute('viewBox', vb.join(' '));
-      const el = document.createElementNS(host.namespaceURI, node.localName) as SVGGeometryElement;
-      for (const attr of [
-        'x',
-        'y',
-        'width',
-        'height',
-        'rx',
-        'ry',
-        'cx',
-        'cy',
-        'r',
-        'points',
-        'x1',
-        'x2',
-        'y1',
-        'y2',
-      ]) {
-        if (node.hasAttribute(attr)) el.setAttribute(attr, node.getAttribute(attr)!);
-      }
-      host.appendChild(el);
-      document.body.appendChild(host);
-      try {
-        const len = el.getTotalLength(),
-          n = Math.min(4000, Math.max(24, Math.ceil((len * k) / 3)));
-        d = Array.from({ length: n + 1 }, (_, i) => {
-          const pt = el.getPointAtLength((len * i) / n);
-          return (i ? 'L' : 'M') + pt.x + ' ' + pt.y;
-        }).join('');
-        if (!['line', 'polyline'].includes(node.localName)) d += 'Z';
-      } finally {
-        host.remove();
-      }
-    }
-    const replacement = node.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'path');
-    for (const a of [...node.attributes]) replacement.setAttribute(a.name, a.value);
-    const absolute = svgpath(d).transform(transform.trim()).toString();
-    replacement.setAttribute(
-      'd',
-      bend(absolute, (x, y) => {
-        const [a, b] = project(tx + x * k, ty + y * k);
-        return [(a - tx) / k, (b - ty) / k];
-      }),
-    );
-    node.replaceWith(replacement);
-  };
-  walk(root, '');
-  if (!root.querySelector('path')) throw Error('未找到可变形的路径。');
-  root.setAttribute('x', String((W - w * k) / 2));
-  root.setAttribute('y', String((H - h * k) / 2));
-  root.setAttribute('width', String(w * k));
-  root.setAttribute('height', String(h * k));
-  root.setAttribute('overflow', 'visible');
-  return wrap(new XMLSerializer().serializeToString(root));
 }
