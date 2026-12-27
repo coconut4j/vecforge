@@ -1,9 +1,25 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+import { defaultGlass, glassRegion, pixelLimit } from '../photoshop/glass-size.js';
+
+// Huge canvases (the user's 29528 × 14806 banner is 437 MP) must not produce a
+// default glass that exceeds the 24 MP padded render budget.
+assert.deepEqual(defaultGlass(1200, 800), { width: 360, height: 160, scaled: false });
+for (const [w, h] of [
+  [29528, 14806],
+  [100000, 100000],
+  [30000, 30000],
+]) {
+  const g = defaultGlass(w, h);
+  assert.ok(g.scaled, w + ' × ' + h);
+  assert.ok(glassRegion(g.width, g.height).pixels <= pixelLimit);
+}
 
 const html = await readFile('photoshop/dist/index.html', 'utf8');
 const code = await readFile('photoshop/dist/main.js', 'utf8');
+assert.match(html, /header,footer \{display:flex;flex-direction:column/);
+assert.match(html, /#content \{display:block/);
 const controls = {};
 function mount(markup) {
   for (const [, tag, id] of markup.matchAll(/<([^>]*?id="([^"]+)"[^>]*)>/g)) {

@@ -5,7 +5,7 @@
 <style>
 html {height:100%}
 body {margin:0;background:#202124;color:#f2f3f5;font-size:12px;display:flex;flex-direction:column;height:100%}
-header,footer {padding:12px;flex-shrink:0;background:#282a2e}
+header,footer {display:flex;flex-direction:column;padding:12px;flex-shrink:0;background:#282a2e}
 .row,.tabs,.slot,.options {display:flex;flex-direction:row;align-items:center}
 .brand {font-weight:bold;font-size:16px;flex:1}
 .mark {background:#96e3d0;color:#142d29;border-radius:5px;padding:4px 6px;margin-right:7px;font-weight:bold}
@@ -16,7 +16,7 @@ header,footer {padding:12px;flex-shrink:0;background:#282a2e}
 .tab:hover,.chip:hover {background:#464951}
 .active,.active:hover {background:#96e3d0;color:#132c28;font-weight:bold}
 .link {color:#96e3d0;padding:4px}
-#content {overflow:auto;min-height:0;flex:1;padding:0 12px 12px}
+#content {display:block;overflow:auto;min-height:0;flex:1;padding:0 12px 12px}
 .title {font-weight:bold;font-size:13px;margin:14px 0 6px}
 .hint,#status,.label {font-size:11px;color:#bec3cc;line-height:16px}
 .slot {background:#2c2f34;margin:6px 0;padding:7px;border-radius:6px}

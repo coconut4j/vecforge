@@ -1,6 +1,7 @@
 // Liquid glass preview for the persistent UXP panel. Shares the lens, optics
 // and transform code with the offline Studio window.
 import { lens, position, canvas, lensBox, expand, focusBounds, surround } from './lens';
+import { defaultGlass } from './glass-size';
 import { livePreview } from './preview';
 import { handles, paintHandles, dragTransform, zoomView, panView, maxRadius, radius } from './transform';
 import { defaults, glassSliders } from './studio-model';
@@ -15,6 +16,7 @@ const grow = 'flex:1;min-width:0;';
 const small = 'font-size:11px;color:' + muted + ';';
 const bold = 'font-weight:bold;';
 const fitMargin = 0.08;
+const column = 'display:flex;flex-direction:column;';
 const box = (content, style = '', id = '') =>
   `<div style="${style}"${id ? ' id="' + id + '"' : ''}>${content}</div>`;
 const shapes = ['椭圆', '圆角矩形', '胶囊'];
@@ -22,11 +24,13 @@ const shapes = ['椭圆', '圆角矩形', '胶囊'];
 export function lensDefaults(doc, focus = canvas(doc)) {
   const width = focus.right - focus.left,
     height = focus.bottom - focus.top;
+  const size = defaultGlass(width, height);
   const p = {
     ...defaults(7),
     shape: 5,
-    pxWidth: Math.max(1, Math.round(width * 0.3)),
-    pxHeight: Math.max(1, Math.round(height * 0.2)),
+    pxWidth: size.width,
+    pxHeight: size.height,
+    ...(size.scaled ? { autoScaled: true } : {}),
     roundness: 0,
     view: expand(focus, fitMargin),
     viewMode: 'focus',
@@ -283,7 +287,7 @@ export function createLensPanel() {
       return box(
         box(box(name, grow + 'font-size:12px;') + box(v, bold + 'color:' + violet + ';', 'num' + key), row) +
           box(step(-1) + track + step(1), row + 'margin-top:3px;'),
-        'margin-top:9px;',
+        column + 'margin-top:9px;',
       );
     };
     const b = lensBox(p);
@@ -346,7 +350,7 @@ export function createLensPanel() {
           '" value="' +
           value +
           '" style="width:112px;height:27px;background-color:#33313f;border:1px solid #524d65;border-radius:6px;color:#fafaff;padding:3px 7px;"/>',
-        grow,
+        column + grow,
       );
     });
 
@@ -427,7 +431,7 @@ export function createLensPanel() {
       '<div class="title">精细调整</div>' +
       glassSliders.slice(1).map(range).join('');
 
-    root.innerHTML = html;
+    root.innerHTML = '<div style="' + column + 'width:100%;">' + html + '</div>';
     for (const [id, fn, event] of events) el(id).addEventListener(event || 'click', fn);
 
     if (isLens()) {

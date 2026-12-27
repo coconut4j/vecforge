@@ -1,6 +1,7 @@
 import { dragTransform, paintHandles, handles, maxRadius, radius, zoomView, panView } from './transform';
 import { restoreGlass } from './glass-state';
 import { position, canvas, focusBounds, lensBox, surround, expand } from './lens';
+import { defaultGlass } from './glass-size';
 import { glassSliders, defaults, titles, layout, processEffect } from './studio-model';
 import { livePreview, layerIcon, frame } from './preview';
 const { app, core, constants } = require('photoshop');
@@ -93,11 +94,12 @@ function layersOf(layers, path = '', out = []) {
 function lensDefaults(doc, focus = canvas(doc)) {
   const width = focus.right - focus.left,
     height = focus.bottom - focus.top;
+  const size = defaultGlass(width, height);
   const p = {
     ...defaults(7),
     shape: 5,
-    pxWidth: Math.max(1, Math.round(width * 0.3)),
-    pxHeight: Math.max(1, Math.round(height * 0.2)),
+    pxWidth: size.width,
+    pxHeight: size.height,
     roundness: 0,
     view: expand(focus, fitMargin),
     viewMode: 'focus',

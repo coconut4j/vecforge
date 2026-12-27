@@ -122,7 +122,9 @@ function render() {
   const config = layout(mode, p, options, button, render);
   const { head, extra, list, note } = config;
   fields = config.fields;
+  // UXP lays out block children like a flex row, so stack everything explicitly.
   el('content').innerHTML =
+    '<div style="display:flex;flex-direction:column;width:100%;">' +
     head +
     '<div class="title">输入图层</div><div class="hint">在 PS 中单选一层，再点对应的「绑定」。</div>' +
     fields
@@ -138,7 +140,8 @@ function render() {
         ([key, label, min, max]) =>
           `<sp-slider id="${key}" min="${min}" max="${max}" value="${p[key]}"><sp-label slot="label">${label}</sp-label></sp-slider>`,
       )
-      .join('');
+      .join('') +
+    '</div>';
   for (const [key] of fields) {
     const ref = refs[key];
     el('value' + key).textContent = ref ? ref.name + '  #' + ref.id : '未绑定';
@@ -169,6 +172,9 @@ function renderLens() {
   lensPanel.stop();
   try {
     lensPanel.show(documentNow());
+    if (lensPanel.params()?.autoScaled)
+      el('output').textContent =
+        '画布很大，默认玻璃已自动缩小，让含边距的处理范围保持在 2400 万像素内；可再调宽高和各项参数。';
   } catch (e) {
     status(e.message || String(e), true);
   }

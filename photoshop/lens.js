@@ -1,4 +1,5 @@
 import { glassName } from './glass-state';
+import { pixelLimit } from './glass-size';
 import { render } from '../src/glass/optics';
 import { readPixels, writePixels, parameters } from './engine';
 import { frame } from './preview';
@@ -156,7 +157,16 @@ export async function lens(ctx, p, preview, source, existing) {
   };
   const area = preview ? p.view : local;
   const { w, h, read } = frame(doc, area, preview);
-  if (w * h > 24000000) throw Error('玻璃和折射边距超过 2400 万像素，请缩小尺寸。');
+  if (w * h > pixelLimit)
+    throw Error(
+      '玻璃含折射边距为 ' +
+        w +
+        ' × ' +
+        h +
+        ' 像素（' +
+        (w * h / 1e6).toFixed(1) +
+        ' MP），超过 2400 万像素上限。请把宽或高调小后再生成。',
+    );
   const src = preview
     ? await read(source || composite(area))
     : await readPixels(doc, false, area, source?.id, false, true);
