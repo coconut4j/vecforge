@@ -1,17 +1,17 @@
-# VecForge Studio 0.3.3 · Photoshop 常驻面板版
+# VecForge Studio 0.3.4 · Photoshop 常驻面板版
 
-Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass_0.3.3` 文件夹复制到 Photoshop 的 UXP 外部插件目录，再在首选项里勾选「启用开发者模式」并重启 Photoshop 即可；不需要 Creative Cloud 或 UXP Developer Tool。包内 main.js 已包含效果引擎，无需安装 Node.js。插件不申请网络或文件读写权限。已做模拟测试，尚未在 Photoshop 实机验证。
+Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass_0.3.4` 文件夹复制到 Photoshop 的 UXP 外部插件目录，再在首选项里勾选「启用开发者模式」并重启 Photoshop 即可；不需要 Creative Cloud 或 UXP Developer Tool。包内 main.js 已包含效果引擎，无需安装 Node.js。插件不申请网络或文件读写权限。已做模拟测试，尚未在 Photoshop 实机验证。
 
 ## 安装（复制文件夹即可）
 
-1. 解压 `VecForge-Glass-UXP.zip`，里面是一个名为 `site.coconut4j.vecforge.glass_0.3.3` 的文件夹。不要改文件夹名（它是 manifest 的 id + `_` + version）。
+1. 解压 `VecForge-Glass-UXP.zip`，里面是一个名为 `site.coconut4j.vecforge.glass_0.3.4` 的文件夹。不要改文件夹名（它是 manifest 的 id + `_` + version）。
 2. 把整个文件夹复制到 Photoshop 扫描的 UXP 外部插件目录（没有 `External` 就新建）：
    - Windows：`C:\Program Files\Common Files\Adobe\UXP\Plugins\External\`（会弹管理员权限确认）。
      写不进 Program Files 时可以试 `%APPDATA%\Adobe\UXP\Plugins\External\`。
    - macOS：`~/Library/Application Support/Adobe/UXP/Plugins/External/`
 3. Photoshop → 编辑 → 首选项 → 增效工具（Plugins）→ 勾选「启用开发者模式 / Enable Developer Mode」。完全退出 Photoshop 再重新打开（设置重启后生效）。
 4. 菜单「增效工具 / Plugins → VecForge Studio」打开面板，把面板标签拖到图层面板旁停靠。之后随 Photoshop 启动常驻，不用再运行任何脚本。
-5. 卸载：删除 External 下的 `site.coconut4j.vecforge.glass_0.3.3` 文件夹。
+5. 卸载：删除 External 下的 `site.coconut4j.vecforge.glass_0.3.4` 文件夹。
 
 > 备用加载方式：UXP Developer Tool → Add Plugin → 选择该文件夹里的 `manifest.json` → Load。同一个文件夹，未签名插件同样需要开发者模式。
 
@@ -26,7 +26,7 @@ Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass
 
 提示：如果外观图层被手动删除，面板会自动回到第 1 步。「玻璃 · 轮廓」页签保留图层轮廓 / 当前选区 / 胶囊 / 圆透镜 / 水滴等静态取形方式。
 
-**面板大小**：插件没有写死 480px 高度；manifest 的建议尺寸是浮动 420 × 820、停靠 360 × 780，实际大小由 Photoshop 记住的上次尺寸决定。面板太矮时直接用鼠标拖动它的下边缘 / 右下角拉高，或把它停靠到右侧让高度撑满；Photoshop 会记住新尺寸。进入「液态玻璃」页签后，其它效果页签会收成一个「其他效果 ▾」按钮，把纵向空间让给参数区；页签和内容一起放在滚动区，矮面板也能滚到所有控件。底部的长说明已移到滚动区顶部，页脚只保留操作按钮和一行状态。
+**面板大小**：插件没有写死 480px 高度；manifest 的建议尺寸是浮动 420 × 820、停靠 360 × 780，实际大小由 Photoshop 决定，可以拖动面板下边缘 / 右下角改变。面板会填满停靠区给的全部高度（高度用 `100vh` + `window.innerHeight` 兜底，解决 UXP 里 `height:100%` 不生效导致的底部大片留白）；页脚固定在底部，滚动区吃掉剩余空间，所以吸到右侧拉高后所有参数都能展开看。进入「液态玻璃」页签后，其它效果页签会收成一个「其他效果 ▾」按钮，把纵向空间让给参数区；页签和内容一起放在滚动区，矮面板也能滚到所有控件。
 
 ## 绑定与生成
 
@@ -41,7 +41,7 @@ Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass
 
 ## 排错与反馈
 
-- 加载失败时检查 Photoshop 版本、开发者模式、文件夹名与层级（External 下直接是 `site.coconut4j.vecforge.glass_0.3.3`，里面是 manifest.json / index.html / main.js），并彻底重启 Photoshop。使用 UDT 时可在 Debug 中查看 Console。
+- 加载失败时检查 Photoshop 版本、开发者模式、文件夹名与层级（External 下直接是 `site.coconut4j.vecforge.glass_0.3.4`，里面是 manifest.json / index.html / main.js），并彻底重启 Photoshop。使用 UDT 时可在 Debug 中查看 Console。
 - 如当前选区报错，先用普通矩形选区测试，排除全选、空选区、快速蒙版和特殊通道。请记录 PS、系统版本、文档模式、尺寸、操作步骤及第一条完整错误。
 - 仓库开发者可在根目录使用 Node.js 22，运行 npm ci 和 npm run test:glass，重新生成 photoshop/dist/VecForge-Glass-UXP.zip。不要加载源码目录的 manifest，开发时加载 dist 内的 manifest。
 

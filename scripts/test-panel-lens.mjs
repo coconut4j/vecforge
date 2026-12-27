@@ -21,6 +21,8 @@ const code = await readFile('photoshop/dist/main.js', 'utf8');
 assert.match(html, /header,footer \{display:flex;flex-direction:column/);
 assert.match(html, /#scroll \{display:flex;flex-direction:column;overflow:auto/);
 assert.match(html, /id="scroll"/);
+assert.match(html, /html \{height:100vh\}/);
+assert.match(code, /fitPanelHeight/);
 
 const controls = {};
 function mount(markup) {

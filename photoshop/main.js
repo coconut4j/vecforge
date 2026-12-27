@@ -15,6 +15,14 @@ const status = (s, error = false) => {
   el('status').textContent = s;
   el('status').style.color = error ? '#ffac99' : '#96e3d0';
 };
+// UXP panels do not always resolve height:100% against the docked viewport.
+// Pin the body to the real panel height so the scroll area uses all the space
+// Photoshop gives us (and the footer stays at the bottom).
+function fitPanelHeight() {
+  if (typeof window === 'undefined' || !document.body) return;
+  const h = window.innerHeight;
+  if (h > 0) document.body.style.height = h + 'px';
+}
 function drawTabs() {
   if (mode === LENS && !tabsExpanded) {
     el('tabs').innerHTML =
@@ -305,9 +313,12 @@ el('reset').addEventListener('click', () => {
   render();
 });
 el('apply').addEventListener('click', apply);
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', fitPanelHeight);
 syncDocument();
+fitPanelHeight();
 render();
 setInterval(() => {
+  fitPanelHeight();
   if (busy) return;
   if (syncDocument()) render();
   else if (mode === LENS) lensPanel.syncInfo();
