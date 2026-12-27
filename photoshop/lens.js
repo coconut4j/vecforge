@@ -1,3 +1,4 @@
+import { glassName } from './glass-state';
 import { render } from '../src/glass/optics';
 import { readPixels, writePixels, parameters } from './engine';
 import { frame } from './preview';
@@ -123,7 +124,7 @@ function lensField(w, h, cx, cy, a, b, p) {
     }
   return f;
 }
-export async function lens(ctx, p, preview, source) {
+export async function lens(ctx, p, preview, source, existing) {
   const doc = app.activeDocument;
   const { width, height } = doc;
   const { pxWidth: W, pxHeight: H } = p;
@@ -163,8 +164,20 @@ export async function lens(ctx, p, preview, source) {
   if (preview) return { w, h, pixels: src, front: rgba, message: overlap ? '' : warning };
   if (ctx.isCancelled) return;
   const top = doc.layers[0];
-  await writePixels(ctx, doc, area, rgba, 'VecForge · 液态玻璃 ' + W + ' × ' + H, async (output) => {
-    if (source) await output.move(source, constants.ElementPlacement.PLACEBEFORE);
-    else if (doc.layers[0].id !== output.id) await output.move(top, constants.ElementPlacement.PLACEBEFORE);
-  });
+  await writePixels(
+    ctx,
+    doc,
+    area,
+    rgba,
+    'VecForge · 液态玻璃 ' + W + ' × ' + H,
+    async (output) => {
+      if (source) await output.move(source, constants.ElementPlacement.PLACEBEFORE);
+      else {
+        if (!existing && doc.layers[0].id !== output.id)
+          await output.move(top, constants.ElementPlacement.PLACEBEFORE);
+        output.name = glassName(output, p);
+      }
+    },
+    existing,
+  );
 }

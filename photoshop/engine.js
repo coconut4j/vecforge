@@ -138,7 +138,7 @@ export async function generate(ctx, pass, shape, p, { silhouette, source } = {},
   );
 }
 
-export async function writePixels(ctx, doc, area, rgba, name, arrange) {
+export async function writePixels(ctx, doc, area, rgba, name, arrange, existing) {
   const w = area.right - area.left,
     h = area.bottom - area.top;
   const data = await imaging.createImageDataFromBuffer(new Uint8Array(rgba.buffer), {
@@ -150,10 +150,11 @@ export async function writePixels(ctx, doc, area, rgba, name, arrange) {
     colorProfile: sRGB,
   });
   try {
-    const history = await ctx.hostControl.suspendHistory({ documentID: doc.id, name });
+    // An in-place refresh already owns the history suspension, including visibility.
+    const history = existing ? null : await ctx.hostControl.suspendHistory({ documentID: doc.id, name });
     let success = false;
     try {
-      const layer = await doc.createLayer({ name });
+      const layer = existing || (await doc.createLayer({ name }));
       await imaging.putPixels({
         documentID: doc.id,
         layerID: layer.id,
@@ -165,7 +166,7 @@ export async function writePixels(ctx, doc, area, rgba, name, arrange) {
       if (arrange && !ctx.isCancelled) await arrange(layer);
       success = !ctx.isCancelled;
     } finally {
-      await ctx.hostControl.resumeHistory(history, success);
+      if (!existing) await ctx.hostControl.resumeHistory(history, success);
     }
   } finally {
     data.dispose();

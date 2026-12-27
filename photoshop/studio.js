@@ -1,6 +1,7 @@
+import { restoreGlass } from './glass-state';
 import { position, canvas, focusBounds, lensBox, pointInView, surround } from './lens';
 import { glassSliders, defaults, titles, layout, processEffect } from './studio-model';
-import { livePreview, layerIcon } from './preview';
+import { livePreview, layerIcon, frame } from './preview';
 const { app, core, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
 const violet = '#c0afff',
@@ -133,6 +134,7 @@ async function workspace(doc, state) {
     preview,
     drag;
   let mode = state.mode;
+  let single = false;
   const btn = (id, label, fn, style = '') => {
     events.push([id, fn]);
     return box(label, 'cursor:pointer;' + style, id);
@@ -184,14 +186,31 @@ async function workspace(doc, state) {
     if (entry()) {
       const active = doc.activeLayers?.length === 1 ? doc.activeLayers[0] : null;
       const current = active && active.kind !== constants.LayerKind.GROUP;
+      const saved = current && restoreGlass(active);
       return {
         fields: [['background', '折射背景']],
         head:
-          label('快速开始') +
-          (current
-            ? chip('current', '用当前层 · ' + escape(active.name), () => openEditor(active), true)
+          label('可见图层合成') +
+          (saved
+            ? chip(
+                'refresh',
+                '更新选中的玻璃',
+                () => {
+                  request = { refresh: active, saved };
+                  dialog.close();
+                },
+                true,
+              )
             : '') +
-          chip('visible', '使用整个可见画面', () => openEditor(null), !current) +
+          chip('visible', '新建玻璃 · 取样可见画面', () => openEditor(null), !saved) +
+          label('其他取样方式') +
+          (current && !saved
+            ? chip('current', '仅当前层 · ' + escape(active.name), () => openEditor(active))
+            : '') +
+          chip('single', single ? '返回可见画面' : '指定单个背景层', () => {
+            single = !single;
+            draw();
+          }) +
           label('自定义轮廓') +
           chip('preset3', '用文字、图形层或 PS 选区', () => {
             params().shape = 0;
@@ -200,7 +219,7 @@ async function workspace(doc, state) {
           }),
         extra: '',
         list: [],
-        note: '选择后打开玻璃编辑器，确认保存前不会修改文档。',
+        note: '保存的是当前效果。设计修改后，选中玻璃层重新运行脚本即可更新。',
       };
     }
     const p = params();
@@ -270,8 +289,11 @@ async function workspace(doc, state) {
             : range(['roundness', p.shape === 5 ? '弧度 · 椭圆 → 方圆' : '圆角 %', 0, 100])),
         extra: '',
         list: glassSliders.slice(1),
-        note:
-          (state.background ? '保存到背景层正上方。' : '保存到文档顶层。') + '在 PS 中移动成品不会重新折射。',
+        note: state.existing
+          ? '旧玻璃已排除。确认后将替换原层像素，保留图层位置。'
+          : state.background
+            ? '仅取样指定层，输出静态玻璃。'
+            : '保存到文档顶层。选中结果再运行脚本可更新折射。',
       };
     }
     const config = layout(
@@ -301,7 +323,7 @@ async function workspace(doc, state) {
   }
   let fields;
   function inputs() {
-    if (isLens()) return { source: state.background };
+    if (isLens()) return { source: state.background, existing: state.existing };
     const result = {};
     for (const [key, name] of fields) {
       const layer = refs()[key];
@@ -375,7 +397,8 @@ async function workspace(doc, state) {
     }
     const target = fields.find(([key]) => key === picking);
     const ready = !missing && !target;
-    const items = target ? getLayers() : [];
+    const landing = entry() && !single;
+    const items = target && !landing ? getLayers() : [];
     const nav = state.editing
       ? ''
       : [4, 7, 8, 6, 5, 2, 0, 1, 3]
@@ -427,7 +450,26 @@ async function workspace(doc, state) {
           })
           .join('');
     let stage;
-    if (target) {
+    if (landing) {
+      const selected = doc.activeLayers?.length === 1 ? restoreGlass(doc.activeLayers[0]) : null;
+      stage =
+        box(
+          selected ? '已识别玻璃 · ' + selected.pxWidth + ' × ' + selected.pxHeight + ' px' : '当前可见画面',
+          bold + 'color:' + violet + ';margin-bottom:8px;',
+        ) +
+        box(
+          '<img id="previewImage" style="display:none"/>',
+          center + card + 'height:258px;background-color:#111116;',
+        ) +
+        box('正在读取画面…', small + 'margin-top:5px;', 'previewStatus') +
+        box(
+          selected
+            ? '更新时自动排除旧玻璃，按当前位置重算。取消会保留原图。'
+            : '无需合并图层。设计改动后，选中玻璃层重新运行即可更新。',
+          small + 'line-height:17px;margin-top:8px;',
+        ) +
+        box('请保留图层名末尾的 [VF1:…] 参数。', small + 'margin-top:4px;');
+    } else if (target) {
       const rows = items
         .map(({ layer, path, name, id, visible, selected }, i) => {
           const used = fields.some(([key]) => key !== picking && refs()[key]?.id === id);
@@ -681,7 +723,9 @@ async function workspace(doc, state) {
           box(titles[mode], bold + 'font-size:21px;') +
             box(
               entry()
-                ? '点选下方图层，或在右侧直接使用当前层或整个可见画面。'
+                ? single
+                  ? '从列表选择一个单独取样的图层。'
+                  : '新建时取样所有可见图层。选中已有玻璃，可重新计算折射和光影。'
                 : isLens()
                   ? '拖动玻璃或点按定位。棋盘格表示透明区域。切换全图或特写后也可拖动。'
                   : ready && gesture
@@ -702,7 +746,8 @@ async function workspace(doc, state) {
     const bottom = box(
       box(
         box(
-          state.message || (missing ? '下一步 · 选择' + missing[1] : '输出到新图层'),
+          state.message ||
+            (landing ? '离线快照 · 手动更新' : missing ? '下一步 · 选择' + missing[1] : '输出到新图层'),
           bold + 'color:#d6cafa;',
         ) + box(note, small + 'margin-top:5px;'),
         grow,
@@ -712,7 +757,7 @@ async function workspace(doc, state) {
           : state.editing
             ? btn(
                 'return',
-                isLens() ? '换背景' : '返回选层',
+                state.existing ? '取消更新' : isLens() ? '换背景' : '返回选层',
                 () => {
                   state.editing = false;
                   state.original = false;
@@ -745,7 +790,7 @@ async function workspace(doc, state) {
           ? ''
           : btn(
               'apply',
-              state.editing ? '保存为新图层' : '生成新图层   →',
+              state.existing ? '更新原玻璃层' : state.editing ? '保存为新图层' : '生成新图层   →',
               () => {
                 if (!ready) return;
                 try {
@@ -787,7 +832,23 @@ async function workspace(doc, state) {
     }
     if (preview) jobs = Promise.all([jobs, preview.stop()]).then(() => undefined);
     preview = null;
-    if (ready) {
+    if (landing) {
+      preview = livePreview(
+        (id) => (id === 'original' ? { checked: true } : el(id)),
+        async (options) => {
+          const bounds = canvas(doc);
+          const { w, h, read } = frame(doc, bounds, options);
+          return {
+            w,
+            h,
+            pixels: await read({ id: 'visible', composite: true, bounds }),
+            message: '当前画面 · ' + doc.width + ' × ' + doc.height + ' px',
+          };
+        },
+        [440, 252],
+      );
+      preview.update();
+    } else if (ready) {
       const original = state.original;
       preview = livePreview(
         (id) => (id === 'original' ? { checked: original } : el(id)),
@@ -858,6 +919,45 @@ async function workspace(doc, state) {
     dialog.parentNode?.removeChild(dialog);
   }
 }
+async function refreshGlass(doc, state, layer, saved) {
+  const name = 'VecForge · 更新液态玻璃';
+  return core.executeAsModal(
+    async (ctx) => {
+      if (app.activeDocument.id !== doc.id) throw Error('文档已切换，请重新运行。');
+      const history = await ctx.hostControl.suspendHistory({ documentID: doc.id, name });
+      const visible = layer.visible;
+      let commit = false;
+      try {
+        if (visible) layer.visible = false;
+        const p = { ...defaults(7), ...saved, viewMode: 'zoom' };
+        if (p.pxWidth > doc.width || p.pxHeight > doc.height) throw Error('玻璃尺寸超过当前画布。');
+        position(p, doc);
+        const focus = { ...lensBox(p), cx: p.cx, cy: p.cy };
+        p.view = surround(doc, focus, 0.65);
+        const editing = {
+          ...state,
+          params: state.params.slice(),
+          editing: true,
+          background: null,
+          existing: layer,
+          original: false,
+          focus,
+          message: '重新计算 · 取样当前可见画面',
+        };
+        editing.params[7] = p;
+        const job = await workspace(doc, editing);
+        if (!job || job.transition || ctx.isCancelled) return;
+        await processEffect(ctx, 7, job.p, job.inputs);
+        if (ctx.isCancelled) return;
+        layer.visible = visible;
+        commit = true;
+      } finally {
+        await ctx.hostControl.resumeHistory(history, commit);
+      }
+    },
+    { commandName: name, interactive: true },
+  );
+}
 export async function openStudio() {
   const state = {
     mode: 7,
@@ -875,6 +975,7 @@ export async function openStudio() {
     do {
       const job = await workspace(doc, state);
       if (!job) return;
+      if (job.refresh) return await refreshGlass(doc, state, job.refresh, job.saved);
       if (job.transition) {
         if (state.editing && state.mode === 7) {
           try {

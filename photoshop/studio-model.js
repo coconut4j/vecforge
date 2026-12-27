@@ -144,7 +144,7 @@ export function layout(mode, p, options, button, render) {
 }
 export function processEffect(ctx, mode, settings, inputs, preview) {
   const p = { ...settings };
-  if (mode === glass && p.shape >= 5) return lens(ctx, p, preview, inputs.source);
+  if (mode === glass && p.shape >= 5) return lens(ctx, p, preview, inputs.source, inputs.existing);
   if (mode === glass) {
     const optics = parameters(shapes[p.shape], p);
     return generate(ctx, p.rim ? 'rim' : 'layer', optics.shape, optics.p, inputs, preview);

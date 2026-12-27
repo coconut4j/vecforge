@@ -13,7 +13,9 @@ const layers = ['立绘', '<标题>', '背景'].map((name, i) => ({
 layers.push(
   ...Array.from({ length: 210 }, (_, i) => ({ name: '图层' + i, id: 100 + i, visible: true, bounds })),
 );
-let crop, offsetOutput;
+let crop, offsetOutput, glass, refreshed;
+const commits = [];
+const updating = () => scenario === 'refresh' || scenario === 'cancel';
 const writes = [],
   errors = [];
 const doc = {
@@ -23,10 +25,14 @@ const doc = {
   mode: 1,
   bitsPerChannel: 8,
   layers,
-  createLayer: ({ name }) => ({
-    id: 4,
-    move: (target, placement) => writes.push([name, target.id, placement]),
-  }),
+  createLayer: ({ name }) =>
+    (glass = {
+      name,
+      bounds: { ...bounds },
+      visible: true,
+      id: 4,
+      move: (target, placement) => writes.push([name, target.id, placement]),
+    }),
 };
 const ps = {
   app: { documents: [doc], activeDocument: doc, showAlert: (s) => errors.push(s) },
@@ -36,10 +42,26 @@ const ps = {
     BitsPerChannelType: { EIGHT: 8 },
     ElementPlacement: { PLACEBEFORE: 'above', PLACEAFTER: 'below' },
   },
-  core: { executeAsModal: (fn) => fn({ hostControl: { suspendHistory() {}, resumeHistory() {} } }) },
+  core: {
+    executeAsModal: (fn) =>
+      fn({
+        hostControl: {
+          suspendHistory() {
+            return glass?.visible;
+          },
+          resumeHistory(before, commit) {
+            if (updating()) {
+              commits.push(commit);
+              if (!commit) glass.visible = before;
+            }
+          },
+        },
+      }),
+  },
   imaging: {
     getPixels({ layerID, sourceBounds: b }) {
       if (layerID == null) crop = b;
+      if (updating() && layerID == null) assert.equal(glass.visible, false);
       if (scenario === 'offset' && layerID === 3) {
         assert.ok(b.right - b.left < 500 && b.bottom - b.top < 500);
       }
@@ -65,7 +87,13 @@ const ps = {
       assert.ok(imageData.data.some(Boolean));
       return 'mock';
     },
-    putPixels: ({ imageData, targetBounds }) => {
+    putPixels: ({ imageData, targetBounds, layerID, replace }) => {
+      if (updating()) {
+        assert.equal(layerID, glass.id);
+        assert.equal(replace, true);
+        refreshed = { ...targetBounds };
+      }
+      if (scenario === 'visible' || updating()) Object.assign(glass.bounds, targetBounds);
       if (scenario === 'offset') offsetOutput = { ...targetBounds, ...imageData };
       assert.ok(imageData.data.some((v, i) => i % 4 === 3 && v));
     },
@@ -114,6 +142,11 @@ function createElement() {
     async showModal() {
       try {
         if (elements.visible) {
+          if (scenario === 'visible') await preview();
+          if (updating()) {
+            click('refresh');
+            return;
+          }
           if (scenario === 'offset') {
             click('current');
             return;
@@ -155,6 +188,15 @@ function createElement() {
           return;
         }
         await preview();
+        if (updating()) {
+          if (scenario === 'cancel') {
+            click('close');
+            return;
+          }
+          click('plusshine');
+          click('apply');
+          return;
+        }
         if (scenario === 'offset') {
           assert.match(elements.previewStatus.textContent, /224 × 124/);
           click('zoom');
@@ -230,7 +272,26 @@ for (scenario of ['visible', 0, 1, 2, 3, 4, 5, 6, 8, 'custom', 'current']) {
   layers[0].visible = true;
   await run();
   if (failure) throw failure;
-  if (scenario === 'visible') assert.deepEqual({ ...crop }, { left: 6, top: 16, right: 114, bottom: 84 });
+  if (scenario === 'visible') {
+    assert.deepEqual({ ...crop }, { left: 6, top: 16, right: 114, bottom: 84 });
+    const previousName = glass.name;
+    assert.match(previousName, /VF1:/);
+    glass.bounds.left += 25;
+    glass.bounds.top += 10;
+    doc.activeLayers = [glass];
+    scenario = 'cancel';
+    await run();
+    if (failure) throw failure;
+    assert.equal(glass.visible, true);
+    assert.equal(refreshed, undefined);
+    scenario = 'refresh';
+    await run();
+    if (failure) throw failure;
+    assert.deepEqual(refreshed, { left: 31, top: 26 });
+    assert.deepEqual(commits, [false, true]);
+    assert.equal(glass.visible, true);
+    assert.notEqual(glass.name, previousName);
+  }
 }
 scenario = 'offset';
 doc.width = 24000;
