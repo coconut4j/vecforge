@@ -6,6 +6,7 @@ const states = titles.map((_, i) => defaults(i));
 const bindings = titles.map(() => ({}));
 const LENS = 'lens';
 const lensPanel = createLensPanel(lensChanged);
+let tabsExpanded = false;
 let mode = 4,
   busy = false,
   docID,
@@ -15,6 +16,16 @@ const status = (s, error = false) => {
   el('status').style.color = error ? '#ffac99' : '#96e3d0';
 };
 function drawTabs() {
+  if (mode === LENS && !tabsExpanded) {
+    el('tabs').innerHTML =
+      '<div class="tab active" id="tablens">液态玻璃</div>' +
+      '<div class="tab" id="tabmore" style="width:96px;flex-grow:0">其他效果 ▾</div>';
+    el('tabmore').addEventListener('click', () => {
+      tabsExpanded = true;
+      render();
+    });
+    return;
+  }
   const events = [];
   el('tabs').innerHTML = [LENS, 4, glass, shards, 6, 5, 2, 0, 1, 3]
     .map((i) => {
@@ -26,6 +37,7 @@ function drawTabs() {
         () => {
           if (busy) return;
           mode = i;
+          if (i === LENS) tabsExpanded = false;
           if (i !== LENS) syncDocument();
           render();
           if (el('scroll')) el('scroll').scrollTop = 0;
@@ -181,12 +193,7 @@ function renderLens() {
 function syncLensChrome() {
   const phase = lensPanel.phase();
   el('apply').textContent = phase === 'appearance' ? '生成折射效果' : '创建外观图层';
-  el('output').textContent =
-    phase === 'appearance'
-      ? '当前是磨砂外观层（未计算折射）。在画布里拖动 / Ctrl+T 调整，面板改参数会自动刷新外观。'
-      : lensPanel.params()?.autoScaled
-        ? '画布很大，默认外观已自动缩小到 2400 万像素处理范围内。先创建外观，再在画布里调整位置和大小。'
-        : '① 创建磨砂玻璃外观（不算折射）→ ② 在画布里拖动 / Ctrl+T 调整 → ③ 生成折射效果';
+  el('output').textContent = '';
 }
 let lensTimer;
 function lensChanged() {

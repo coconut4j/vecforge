@@ -202,6 +202,8 @@ assert.ok(first[4 * (10 * 54 + 27)] > 0, 'has a frosted tint');
 assert.equal(sampled.length, 0, 'appearance does not sample the background');
 assert.equal(controls.apply.textContent, '生成折射效果');
 assert.match(controls.lensSize.textContent, /54 × 20/);
+assert.equal(controls.lensWidth.value, '54');
+assert.equal(controls.lensHeight.value, '20');
 
 // Step 2: user moves / resizes the layer with Photoshop tools.
 layer.bounds = { left: 30, top: 20, right: 110, bottom: 70 };
@@ -217,6 +219,8 @@ assert.deepEqual(
   { left: 30, top: 20, width: 80, height: 50 },
 );
 assert.match(controls.lensSize.textContent, /80 × 50/);
+assert.equal(controls.lensWidth.value, '80');
+assert.equal(controls.lensHeight.value, '50');
 assert.equal(sampled.length, 0, 'refreshing the appearance still skips refraction');
 
 // Rounded rectangle: radius field appears and is editable live.
@@ -224,22 +228,36 @@ controls.lensshape1.click();
 await wait(650);
 assert.ok(controls.lensCorner, 'rounded rectangle radius input');
 assert.equal(controls.lensCorner.value, '11');
+
+// Width / height fields and the "make it a circle" shortcut resize the layer
+// in canvas pixels (so an elongated default ellipse can be made round).
+controls.lensCircle.click();
+await wait(650);
+assert.equal(writes.length, 4);
+assert.deepEqual(
+  { left: writes[3].left, top: writes[3].top, width: writes[3].width, height: writes[3].height },
+  { left: 45, top: 20, width: 50, height: 50 },
+);
+assert.equal(controls.lensWidth.value, '50');
+assert.equal(controls.lensHeight.value, '50');
+assert.equal(controls.lensCorner.value, '7');
+
 controls.lensCorner.input({ target: { value: '20' } });
 await wait(650);
 assert.equal(controls.lensCorner.value, '20');
-assert.equal(writes.length, 4);
-assert.equal(writes[3].layerID, 42);
+assert.equal(writes.length, 5);
+assert.equal(writes[4].layerID, 42);
 
 // Step 3: bake real refraction into that same layer.
 await controls.apply.click();
-assert.equal(writes.length, 5);
-const finalWrite = writes[4];
+assert.equal(writes.length, 6);
+const finalWrite = writes[5];
 assert.equal(finalWrite.layerID, 42, 'refraction is written into the appearance layer');
 assert.deepEqual(
   { left: finalWrite.left, top: finalWrite.top, width: finalWrite.width, height: finalWrite.height },
-  { left: 13, top: 3, width: 114, height: 84 },
+  { left: 28, top: 3, width: 84, height: 84 },
 );
-assert.match(layer.name, /^VecForge · 液态玻璃 80 × 50 \[VF1:/);
+assert.match(layer.name, /^VecForge · 液态玻璃 50 × 50 \[VF1:/);
 assert.equal(layer.visible, true);
 assert.ok(sampled.length > 0 && sampled.every((visible) => visible === false), 'composite sampled without the appearance');
 assert.match(controls.status.textContent, /已把外观层烘焙/);

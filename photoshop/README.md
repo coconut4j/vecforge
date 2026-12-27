@@ -1,17 +1,17 @@
-# VecForge Studio 0.3.2 · Photoshop 常驻面板版
+# VecForge Studio 0.3.3 · Photoshop 常驻面板版
 
-Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass_0.3.2` 文件夹复制到 Photoshop 的 UXP 外部插件目录，再在首选项里勾选「启用开发者模式」并重启 Photoshop 即可；不需要 Creative Cloud 或 UXP Developer Tool。包内 main.js 已包含效果引擎，无需安装 Node.js。插件不申请网络或文件读写权限。已做模拟测试，尚未在 Photoshop 实机验证。
+Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass_0.3.3` 文件夹复制到 Photoshop 的 UXP 外部插件目录，再在首选项里勾选「启用开发者模式」并重启 Photoshop 即可；不需要 Creative Cloud 或 UXP Developer Tool。包内 main.js 已包含效果引擎，无需安装 Node.js。插件不申请网络或文件读写权限。已做模拟测试，尚未在 Photoshop 实机验证。
 
 ## 安装（复制文件夹即可）
 
-1. 解压 `VecForge-Glass-UXP.zip`，里面是一个名为 `site.coconut4j.vecforge.glass_0.3.2` 的文件夹。不要改文件夹名（它是 manifest 的 id + `_` + version）。
+1. 解压 `VecForge-Glass-UXP.zip`，里面是一个名为 `site.coconut4j.vecforge.glass_0.3.3` 的文件夹。不要改文件夹名（它是 manifest 的 id + `_` + version）。
 2. 把整个文件夹复制到 Photoshop 扫描的 UXP 外部插件目录（没有 `External` 就新建）：
    - Windows：`C:\Program Files\Common Files\Adobe\UXP\Plugins\External\`（会弹管理员权限确认）。
      写不进 Program Files 时可以试 `%APPDATA%\Adobe\UXP\Plugins\External\`。
    - macOS：`~/Library/Application Support/Adobe/UXP/Plugins/External/`
 3. Photoshop → 编辑 → 首选项 → 增效工具（Plugins）→ 勾选「启用开发者模式 / Enable Developer Mode」。完全退出 Photoshop 再重新打开（设置重启后生效）。
 4. 菜单「增效工具 / Plugins → VecForge Studio」打开面板，把面板标签拖到图层面板旁停靠。之后随 Photoshop 启动常驻，不用再运行任何脚本。
-5. 卸载：删除 External 下的 `site.coconut4j.vecforge.glass_0.3.2` 文件夹。
+5. 卸载：删除 External 下的 `site.coconut4j.vecforge.glass_0.3.3` 文件夹。
 
 > 备用加载方式：UXP Developer Tool → Add Plugin → 选择该文件夹里的 `manifest.json` → Load。同一个文件夹，未签名插件同样需要开发者模式。
 
@@ -21,10 +21,12 @@ Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass
 
 1. 点底部 **「创建外观图层」**：在文档顶部生成一层磨砂玻璃外观（半透明质感 + 高光边缘，不计算折射、不读取背景），默认放在可见内容中央。大画布（几百 MP 的喷绘 PSB）会自动等比缩小默认外观，让后续含边距的处理范围保持在 2400 万像素以内。
 2. 用 Photoshop 自己的工具调整：移动工具拖动，`Ctrl/⌘ + T` 缩放，方向键微调。面板会显示当前外观的像素尺寸和左上角位置。只支持移动 / 缩放（不要旋转，旋转后会按旋转后的外接矩形重新生成）。
-3. 在面板里改形状（椭圆 / 圆角矩形 / 胶囊）、弧度或圆角 px，以及折射 %、边缘厚度 %、磨砂 ‰、色散 %、光向 °、高光 %、投影 %。有外观图层时这些改动会自动刷新外观（仍不计算折射）；折射和色散在下一步生成时才生效。
+3. 在面板里改形状（椭圆 / 圆角矩形 / 胶囊）、**宽 / 高 px**（可直接输入精确像素，或点「设为圆形（宽 = 高）」把长条椭圆变圆）、弧度或圆角 px，以及折射 %、边缘厚度 %、磨砂 ‰、色散 %、光向 °、高光 %、投影 %。有外观图层时这些改动会自动刷新外观（仍不计算折射）；折射和色散在下一步生成时才生效。面板输入宽高时会以外观层当前中心为准，写回画布图层。
 4. 满意后点底部 **「生成折射效果」**：按外观层当前的位置和大小取样背景（取样时自动排除外观层本身），把真正的折射烘焙进同一个图层。图层名变成 `VecForge · 液态玻璃 W × H [VF1:…]`，可被离线工作室的「更新选中的玻璃」重新打开。
 
-提示：如果外观图层被手动删除，面板会自动回到第 1 步。「玻璃 · 轮廓」页签保留图层轮廓 / 当前选区 / 胶囊 / 圆透镜 / 水滴等静态取形方式。页面标题栏、页签和内容现在都放在可滚动区域里，面板高度较小时也能滚动到全部参数。
+提示：如果外观图层被手动删除，面板会自动回到第 1 步。「玻璃 · 轮廓」页签保留图层轮廓 / 当前选区 / 胶囊 / 圆透镜 / 水滴等静态取形方式。
+
+**面板大小**：插件没有写死 480px 高度；manifest 的建议尺寸是浮动 420 × 820、停靠 360 × 780，实际大小由 Photoshop 记住的上次尺寸决定。面板太矮时直接用鼠标拖动它的下边缘 / 右下角拉高，或把它停靠到右侧让高度撑满；Photoshop 会记住新尺寸。进入「液态玻璃」页签后，其它效果页签会收成一个「其他效果 ▾」按钮，把纵向空间让给参数区；页签和内容一起放在滚动区，矮面板也能滚到所有控件。底部的长说明已移到滚动区顶部，页脚只保留操作按钮和一行状态。
 
 ## 绑定与生成
 
@@ -39,7 +41,7 @@ Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass
 
 ## 排错与反馈
 
-- 加载失败时检查 Photoshop 版本、开发者模式、文件夹名与层级（External 下直接是 `site.coconut4j.vecforge.glass_0.3.2`，里面是 manifest.json / index.html / main.js），并彻底重启 Photoshop。使用 UDT 时可在 Debug 中查看 Console。
+- 加载失败时检查 Photoshop 版本、开发者模式、文件夹名与层级（External 下直接是 `site.coconut4j.vecforge.glass_0.3.3`，里面是 manifest.json / index.html / main.js），并彻底重启 Photoshop。使用 UDT 时可在 Debug 中查看 Console。
 - 如当前选区报错，先用普通矩形选区测试，排除全选、空选区、快速蒙版和特殊通道。请记录 PS、系统版本、文档模式、尺寸、操作步骤及第一条完整错误。
 - 仓库开发者可在根目录使用 Node.js 22，运行 npm ci 和 npm run test:glass，重新生成 photoshop/dist/VecForge-Glass-UXP.zip。不要加载源码目录的 manifest，开发时加载 dist 内的 manifest。
 
