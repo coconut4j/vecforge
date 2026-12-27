@@ -1,8 +1,12 @@
 import { defaults, titles, glass, shards, layout, processEffect } from './studio-model';
+import { lens } from './lens';
+import { createLensPanel } from './panel-lens';
 const { app, core, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
 const states = titles.map((_, i) => defaults(i));
 const bindings = titles.map(() => ({}));
+const LENS = 'lens';
+const lensPanel = createLensPanel();
 let mode = 4,
   busy = false,
   docID,
@@ -11,6 +15,28 @@ const status = (s, error = false) => {
   el('status').textContent = s;
   el('status').style.color = error ? '#ffac99' : '#96e3d0';
 };
+function drawTabs() {
+  const events = [];
+  el('tabs').innerHTML = [LENS, 4, glass, shards, 6, 5, 2, 0, 1, 3]
+    .map((i) => {
+      const id = i === LENS ? 'tablens' : 'tab' + i;
+      const label =
+        i === LENS ? '液态玻璃' : i === 7 ? '玻璃 · 轮廓' : i === 1 ? '贴图置换' : titles[i];
+      events.push([
+        id,
+        () => {
+          if (busy) return;
+          mode = i;
+          if (i !== LENS) syncDocument();
+          render();
+          el('content').scrollTop = 0;
+        },
+      ]);
+      return `<div class="${mode === i ? 'tab active' : 'tab'}" id="${id}">${label}</div>`;
+    })
+    .join('');
+  for (const [id, fn] of events) el(id).addEventListener('click', fn);
+}
 function documentNow() {
   if (!app.documents.length) throw Error('请先打开 RGB 8 位文档。');
   return app.activeDocument;
@@ -64,6 +90,9 @@ function resolve() {
   return result;
 }
 function render() {
+  drawTabs();
+  if (mode === LENS) return renderLens();
+  lensPanel.stop();
   const p = states[mode],
     refs = bindings[mode];
   const events = [];
@@ -90,21 +119,6 @@ function render() {
       '</div>'
     );
   }
-  el('tabs').innerHTML = [4, glass, shards, 6, 5, 2, 0, 1, 3]
-    .map((i) =>
-      button(
-        'tab' + i,
-        i === 1 ? '贴图置换' : titles[i],
-        () => {
-          mode = i;
-          syncDocument();
-          render();
-          el('content').scrollTop = 0;
-        },
-        mode === i ? 'tab active' : 'tab',
-      ),
-    )
-    .join('');
   const config = layout(mode, p, options, button, render);
   const { head, extra, list, note } = config;
   fields = config.fields;
@@ -146,12 +160,52 @@ function render() {
   el('apply').disabled = fields.some(([key]) => !refs[key]);
   status(el('apply').disabled ? '请先绑定所需图层。' : '就绪 · 生成后可在 PS 中撤销');
 }
+function renderLens() {
+  fields = [];
+  el('apply').textContent = '生成玻璃图层';
+  el('apply').disabled = false;
+  el('output').textContent = '实时预览只读；点击生成后写入新图层，图层名保留可重开的 [VF1:…] 参数。';
+  status('就绪 · 拖动预览中的玻璃，滚轮或 Alt+滚轮缩放');
+  lensPanel.stop();
+  try {
+    lensPanel.show(documentNow());
+  } catch (e) {
+    status(e.message || String(e), true);
+  }
+}
+async function applyLens() {
+  const doc = documentNow();
+  const p = lensPanel.params();
+  if (!p) return;
+  busy = true;
+  el('apply').disabled = true;
+  try {
+    status('正在生成液态玻璃…');
+    const done = await core.executeAsModal(
+      async (ctx) => {
+        await lens(ctx, { ...p }, undefined, null, undefined);
+        return !ctx.isCancelled;
+      },
+      { commandName: 'VecForge · 液态玻璃' },
+    );
+    if (done) {
+      lensPanel.afterApply(doc);
+      status('已生成新的玻璃图层 · 可调整预览继续做下一块，Ctrl+Z 可撤销');
+    } else status('已取消');
+  } catch (e) {
+    status(e.message || String(e), true);
+  } finally {
+    busy = false;
+    el('apply').disabled = false;
+  }
+}
 async function apply() {
   if (busy) return;
   if (syncDocument()) {
     render();
     return;
   }
+  if (mode === LENS) return applyLens();
   busy = true;
   el('apply').disabled = true;
   try {
@@ -175,6 +229,10 @@ async function apply() {
 }
 el('reset').addEventListener('click', () => {
   if (busy) return;
+  if (mode === LENS) {
+    lensPanel.reset();
+    return;
+  }
   states[mode] = defaults(mode);
   bindings[mode] = {};
   syncDocument();

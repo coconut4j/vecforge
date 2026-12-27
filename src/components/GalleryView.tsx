@@ -161,6 +161,16 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             </div>
             <span className="text-xs text-violet-300">下载离线版 ZIP</span><Download size={18} className="text-violet-300"/>
           </a>
+          <a href={new URL('../../photoshop/dist/VecForge-Glass-UXP.zip',import.meta.url).href} download="VecForge-Glass-UXP.zip"
+            className="mt-2 flex items-center gap-3 rounded-xl border border-emerald-400/25 bg-emerald-950/30 px-4 py-3 hover:border-emerald-300">
+            <Sparkles size={20} className="text-emerald-300"/>
+            <div className="flex-1">
+              <div className="font-semibold text-sm">VecForge Studio · 常驻面板版（UXP）</div>
+              <div className="text-xs mt-1 text-zinc-300">液态玻璃实时预览、拖拽定位与缩放平移 · 停靠在 Photoshop 面板里，加载一次后常驻「增效工具」</div>
+              <div className="text-xs mt-1 text-zinc-400">需 UXP Developer Tool：解压后在 Add Plugin 选 manifest.json → Load（仅首次，需开启开发者模式）</div>
+            </div>
+            <span className="text-xs text-emerald-300">下载面板版 ZIP</span><Download size={18} className="text-emerald-300"/>
+          </a>
           <details className="mt-3 text-sm text-zinc-400">
             <summary className="cursor-pointer hover:text-white">在浏览器中处理已有图片</summary>
             <div className="flex flex-wrap gap-4 mt-3">
