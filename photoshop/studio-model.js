@@ -1,3 +1,4 @@
+import { lens } from './lens';
 import { generate, parameters } from './engine';
 import { apply as effect, names, sliders, screens, controls, interaction, recipes } from './effects';
 import { apply as burst, sliders as burstSliders } from './burst';
@@ -11,7 +12,7 @@ const glass = 7,
 const titles = [...names, '液态玻璃', '破碎效果'];
 const shapes = ['custom', 'selection', 'pill', 'drop', 'liquid'];
 const kinds = ['triangle', 'block', 'strip', 'trail', 'pulse'];
-const glassSliders = [
+export const glassSliders = [
   ['size', '大小 %', 20, 140],
   ['bend', '折射 %', -25, 25],
   ['depth', '边缘厚度 %', 1, 28],
@@ -133,6 +134,7 @@ export function layout(mode, p, options, button, render) {
 }
 export function processEffect(ctx, mode, settings, inputs, preview) {
   const p = { ...settings };
+  if (mode === glass && p.shape >= 5) return lens(ctx, p, preview, inputs.source);
   if (mode === glass) {
     const optics = parameters(shapes[p.shape], p);
     return generate(ctx, p.rim ? 'rim' : 'layer', optics.shape, optics.p, inputs, preview);

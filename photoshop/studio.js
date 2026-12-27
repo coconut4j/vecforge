@@ -1,4 +1,5 @@
-import { defaults, titles, layout, processEffect } from './studio-model';
+import { position } from './lens';
+import { glassSliders, defaults, titles, layout, processEffect } from './studio-model';
 import { livePreview, layerIcon } from './preview';
 const { app, core, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
@@ -49,16 +50,41 @@ function layersOf(layers, path = '', out = []) {
   }
   return out;
 }
+function lensDefaults(doc) {
+  const p = {
+    ...defaults(7),
+    shape: 5,
+    pxWidth: Math.max(1, Math.round(doc.width * 0.45)),
+    pxHeight: Math.max(1, Math.round(doc.height * 0.32)),
+    roundness: 0,
+  };
+  position(p, doc, doc.width / 2, doc.height / 2);
+  return p;
+}
 async function workspace(doc, state) {
   const dialog = document.createElement('dialog');
   dialog.style.padding = '0px';
   dialog.style.backgroundColor = '#17171e';
   dialog.style.borderRadius = '14px';
-  const layers = layersOf(doc.layers);
-  if (!layers.length) throw Error('请先在文档里添加素材图层。');
+  let layers;
+  function getLayers() {
+    if (!layers) {
+      const selected = new Set(Array.from(doc.activeLayers || []).map((l) => l.id));
+      layers = layersOf(doc.layers)
+        .map(({ layer, path }) => ({
+          layer,
+          path,
+          name: layer.name,
+          id: layer.id,
+          visible: layer.visible,
+          selected: selected.has(layer.id),
+        }))
+        .sort((a, b) => Number(b.selected) - Number(a.selected));
+    }
+    return layers;
+  }
   const icons = new Map();
   let picking,
-    page = 0,
     request,
     events,
     drawing = 0,
@@ -87,8 +113,99 @@ async function workspace(doc, state) {
   const label = (text) => box(text, small + bold + 'margin:14px 0 6px;');
   const refs = () => state.refs[mode];
   const params = () => state.params[mode];
+  const isLens = () => mode === 7 && params().shape >= 5;
+  const entry = () => isLens() && !state.editing;
+  function openEditor(source) {
+    state.background = source;
+    state.editing = true;
+    state.original = false;
+    request = { transition: true };
+    dialog.close();
+  }
   function settings() {
-    return layout(
+    if (entry()) {
+      const active = doc.activeLayers?.length === 1 ? doc.activeLayers[0] : null;
+      const current = active && active.kind !== constants.LayerKind.GROUP;
+      return {
+        fields: [['background', '折射背景']],
+        head:
+          label('快速开始') +
+          (current
+            ? chip('current', '用当前层 · ' + escape(active.name), () => openEditor(active), true)
+            : '') +
+          chip('visible', '使用整个可见画面', () => openEditor(null), !current) +
+          label('自定义轮廓') +
+          chip('preset3', '用文字、图形层或 PS 选区', () => {
+            params().shape = 0;
+            picking = null;
+            draw();
+          }),
+        extra: '',
+        list: [],
+        note: '选择后打开玻璃编辑器，确认保存前不会修改文档。',
+      };
+    }
+    const p = params();
+    const shapes =
+      mode === 7
+        ? group(
+            (state.editing ? ['椭圆', '圆角矩形', '胶囊'] : ['椭圆', '圆角矩形', '胶囊', '其他形状']).map(
+              (name, i) =>
+                chip(
+                  'preset' + i,
+                  name,
+                  () => {
+                    p.shape = i === 3 ? 0 : i + 5;
+                    p.roundness = i === 0 ? 0 : 45;
+                    p.zoom = false;
+                    state.original = false;
+                    picking = null;
+                    draw();
+                  },
+                  i === 3 ? !isLens() : p.shape === i + 5,
+                ),
+            ),
+          )
+        : '';
+    if (isLens()) {
+      const dimensions = [
+        ['pxWidth', '宽'],
+        ['pxHeight', '高'],
+      ].map(([key, name]) => {
+        events.push([
+          key,
+          (e) => {
+            p[key] = Number(e.target.value);
+            if (p.pxWidth > 0 && p.pxHeight > 0) position(p, doc);
+            preview?.update();
+          },
+          'input',
+        ]);
+        return box(
+          box(name + ' / px', small) +
+            '<input type="text" id="' +
+            key +
+            '" value="' +
+            p[key] +
+            '" style="width:116px;height:30px;background-color:#33313f;border:1px solid #524d65;border-radius:6px;color:#fafaff;padding:4px 8px;"/>',
+          grow,
+        );
+      });
+      return {
+        fields: [],
+        head:
+          shapes +
+          box(dimensions.join(''), row + 'margin-top:8px;') +
+          (p.shape === 7
+            ? ''
+            : range(['roundness', p.shape === 5 ? '弧度 · 椭圆 → 方圆' : '圆角 %', 0, 100])),
+        extra: '',
+        list: glassSliders.slice(1),
+        note:
+          (state.background ? '保存到背景层正上方。' : '保存到文档顶层。') + '在 PS 中移动成品不会重新折射。',
+      };
+    }
+    const config = layout(
       mode,
       params(),
       (key, items) =>
@@ -100,7 +217,7 @@ async function workspace(doc, state) {
               () => {
                 params()[key] = i;
                 picking = null;
-                page = 0;
+
                 draw();
               },
               params()[key] === i,
@@ -110,9 +227,12 @@ async function workspace(doc, state) {
       chip,
       draw,
     );
+    config.head = shapes + config.head;
+    return config;
   }
   let fields;
   function inputs() {
+    if (state.editing) return { source: state.background };
     const result = {};
     for (const [key, name] of fields) {
       const layer = refs()[key];
@@ -185,57 +305,63 @@ async function workspace(doc, state) {
     }
     const target = fields.find(([key]) => key === picking);
     const ready = !missing && !target;
-    const items = layers.slice(page * 6, page * 6 + 6);
-    const nav = [4, 7, 8, 6, 5, 2, 0, 1, 3]
-      .map((i, k) =>
-        btn(
-          'tab' + i,
-          box('0' + (k + 1), 'width:25px;font-size:10px;color:' + (i === mode ? violet : '#888696') + ';') +
-            box(i === 1 ? '贴图置换' : titles[i]),
-          () => {
-            state.message = '';
-            state.mode = mode = i;
-            picking = null;
-            page = 0;
-            state.original = false;
-            el('settings').scrollTop = 0;
-            draw();
-          },
-          row +
-            card +
-            'height:38px;padding:0 9px;margin-bottom:4px;' +
-            (i === mode ? 'background-color:#39314f;color:#e2d9ff;' + bold : 'color:#cfccdb;'),
-        ),
-      )
-      .join('');
-    const slots = fields
-      .map(([key, name], i) => {
-        const layer = refs()[key];
-        return btn(
-          'pick' + key,
-          box('0' + (i + 1) + '   ' + name, small + 'margin-bottom:4px;color:' + violet + ';') +
-            box(
-              layer ? escape(layer.name) + '  ·  #' + layer.id : '点击选择图层',
-              bold + 'overflow:hidden;height:19px;',
+    const items = target ? getLayers() : [];
+    const nav = state.editing
+      ? ''
+      : [4, 7, 8, 6, 5, 2, 0, 1, 3]
+          .map((i, k) =>
+            btn(
+              'tab' + i,
+              box(
+                '0' + (k + 1),
+                'width:25px;font-size:10px;color:' + (i === mode ? violet : '#888696') + ';',
+              ) + box(i === 1 ? '贴图置换' : titles[i]),
+              () => {
+                state.message = '';
+                state.mode = mode = i;
+                picking = null;
+
+                state.original = false;
+                el('settings').scrollTop = 0;
+                draw();
+              },
+              row +
+                card +
+                'height:38px;padding:0 9px;margin-bottom:4px;' +
+                (i === mode ? 'background-color:#39314f;color:#e2d9ff;' + bold : 'color:#cfccdb;'),
             ),
-          () => {
-            picking = key;
-            page = 0;
-            draw();
-          },
-          card +
-            'margin-top:7px;padding:9px 11px;background-color:#292833;border:1px solid ' +
-            (key === picking ? violet : '#3a3947') +
-            ';',
-        );
-      })
-      .join('');
+          )
+          .join('');
+    const slots = entry()
+      ? ''
+      : fields
+          .map(([key, name], i) => {
+            const layer = refs()[key];
+            return btn(
+              'pick' + key,
+              box('0' + (i + 1) + '   ' + name, small + 'margin-bottom:4px;color:' + violet + ';') +
+                box(
+                  layer ? escape(layer.name) + '  ·  #' + layer.id : '点击选择图层',
+                  bold + 'overflow:hidden;height:19px;',
+                ),
+              () => {
+                picking = key;
+
+                draw();
+              },
+              card +
+                'margin-top:7px;padding:9px 11px;background-color:#292833;border:1px solid ' +
+                (key === picking ? violet : '#3a3947') +
+                ';',
+            );
+          })
+          .join('');
     let stage;
     if (target) {
       const rows = items
-        .map(({ layer, path }, i) => {
-          const used = fields.some(([key]) => key !== picking && refs()[key]?.id === layer.id);
-          const current = refs()[picking]?.id === layer.id;
+        .map(({ layer, path, name, id, visible, selected }, i) => {
+          const used = fields.some(([key]) => key !== picking && refs()[key]?.id === id);
+          const current = refs()[picking]?.id === id;
           return btn(
             'choose' + i,
             box(
@@ -243,21 +369,22 @@ async function workspace(doc, state) {
               center + card + 'background-color:#17171d;width:38px;height:38px;margin-right:12px;',
             ) +
               box(
-                box(escape(layer.name), 'height:19px;overflow:hidden;' + bold) +
+                box(escape(name), 'height:19px;overflow:hidden;' + bold) +
                   box(
-                    escape(path) + (layer.visible ? '' : '已隐藏  ') + '#' + layer.id,
+                    (selected ? 'PS 已选  ' : '') + escape(path) + (visible ? '' : '已隐藏  ') + '#' + id,
                     small + 'height:15px;overflow:hidden;',
                   ),
                 grow,
               ) +
               box(used ? '已占用' : current ? '已选择' : '选择  ›', 'color:' + violet + ';margin-left:8px;'),
             () => {
+              if (entry()) return openEditor(layer);
               if (used) return;
               state.message = '';
               state.original = false;
               refs()[picking] = layer;
               picking = null;
-              page = 0;
+
               draw();
             },
             row +
@@ -274,33 +401,36 @@ async function workspace(doc, state) {
           box('选择' + target[1], bold + grow + 'font-size:15px;') + box(layers.length + ' 个图层', small),
           row + 'margin-bottom:6px;',
         ) +
-        rows +
         box(
-          (page
-            ? chip('prev', '上一页', () => {
-                page--;
-                draw();
-              })
-            : '') +
-            box(page + 1 + ' / ' + Math.max(1, Math.ceil(layers.length / 6)), grow + center + small) +
-            ((page + 1) * 6 < layers.length
-              ? chip('next', '下一页', () => {
-                  page++;
-                  draw();
-                })
-              : '') +
+          '<input type="text" id="search" placeholder="搜索图层名、组名或 #编号" style="width:280px;height:30px;background-color:#33313f;border:1px solid #524d65;border-radius:6px;color:#fafaff;padding:4px 8px;"/>' +
+            box('已选层置顶', small + 'margin-left:10px;', 'hits') +
             (!missing
               ? chip('back', '返回预览', () => {
                   picking = null;
                   draw();
                 })
               : ''),
-          row + 'margin-top:9px;',
-        );
+          row,
+        ) +
+        box(rows, 'height:318px;overflow:auto;', 'layerList');
     } else {
       stage =
         box(
-          box('实时预览', grow + bold) +
+          box(
+            isLens() ? escape(state.background?.name || '可见画面') : '实时预览',
+            grow + bold + 'height:20px;overflow:hidden;',
+          ) +
+            (isLens()
+              ? chip(
+                  'zoom',
+                  params().zoom ? '返回全图' : '放大看细节',
+                  () => {
+                    params().zoom = !params().zoom;
+                    draw();
+                  },
+                  params().zoom,
+                )
+              : '') +
             chip(
               'compare',
               state.original ? '查看效果' : '对比原图',
@@ -317,21 +447,53 @@ async function workspace(doc, state) {
           center + card + 'height:314px;background-color:#111116;margin:8px 0;',
         ) +
         box('正在渲染…', small, 'previewStatus');
+      if (isLens() && !params().zoom && !state.original) {
+        events.push([
+          'previewImage',
+          (e) => {
+            const r = el('previewImage').getBoundingClientRect();
+            const p = params();
+            const x = ((e.clientX - r.left) * doc.width) / r.width,
+              y = ((e.clientY - r.top) * doc.height) / r.height;
+            const inside = Math.abs(x - p.cx) <= p.pxWidth / 2 && Math.abs(y - p.cy) <= p.pxHeight / 2;
+            const dx = inside ? p.cx - x : 0,
+              dy = inside ? p.cy - y : 0;
+            drag = (a, b) => {
+              position(
+                p,
+                doc,
+                ((a - r.left) * doc.width) / r.width + dx,
+                ((b - r.top) * doc.height) / r.height + dy,
+              );
+              preview.update();
+            };
+            drag(e.clientX, e.clientY);
+            e.preventDefault?.();
+          },
+          'pointerdown',
+        ]);
+      }
     }
-    const quick = (mode === 8 && params().type === 4) || (mode === 7 && params().rim) ? null : presets[mode];
+    const quick = entry()
+      ? null
+      : (mode === 8 && params().type === 4) || (mode === 7 && params().rim)
+        ? null
+        : presets[mode];
     const right =
       box(
-        box('效果设置', bold + grow + 'font-size:15px;') +
-          btn(
-            'reset',
-            '重置参数',
-            () => {
-              state.params[mode] = defaults(mode);
-              picking = null;
-              draw();
-            },
-            small + 'color:' + violet + ';',
-          ),
+        box(entry() ? '背景来源' : '效果设置', bold + grow + 'font-size:15px;') +
+          (entry()
+            ? ''
+            : btn(
+                'reset',
+                '重置参数',
+                () => {
+                  state.params[mode] = mode === 7 ? lensDefaults(doc) : defaults(mode);
+                  picking = null;
+                  draw();
+                },
+                small + 'color:' + violet + ';',
+              )),
         row,
       ) +
       head +
@@ -347,7 +509,7 @@ async function workspace(doc, state) {
             ),
           )
         : '') +
-      label(list.length > 4 ? '精细调整   ·   向下滚动查看更多' : '精细调整') +
+      (entry() ? '' : label(list.length > 4 ? '精细调整   ·   向下滚动查看更多' : '精细调整')) +
       extra +
       list.map(range).join('');
     const top = box(
@@ -370,10 +532,21 @@ async function workspace(doc, state) {
       row + 'height:58px;padding:0 17px;background-color:#22212b;',
     );
     const body = box(
-      box(label('效果库') + nav, 'width:145px;padding:0 10px;height:494px;background-color:#1d1d26;') +
+      (state.editing
+        ? ''
+        : box(label('效果库') + nav, 'width:145px;padding:0 10px;height:494px;background-color:#1d1d26;')) +
         box(
           box(titles[mode], bold + 'font-size:21px;') +
-            box(guides[mode], small + 'line-height:17px;margin:6px 0 12px;min-height:34px;') +
+            box(
+              entry()
+                ? '点选下方图层，或在右侧直接使用当前层或整个可见画面。'
+                : isLens()
+                  ? params().zoom
+                    ? '局部放大 · 返回全图可拖动定位。'
+                    : '直接拖动玻璃或点击画面定位。右侧输入宽高，放大可查看折射细节。'
+                  : guides[mode],
+              small + 'line-height:17px;margin:6px 0 12px;min-height:34px;',
+            ) +
             stage,
           grow + 'height:494px;padding:16px 20px;overflow:auto;',
         ) +
@@ -392,36 +565,51 @@ async function workspace(doc, state) {
         ) + box(note, small + 'margin-top:5px;'),
         grow,
       ) +
-        btn(
-          'continue',
-          state.keep ? '✓  生成后继续' : '○  生成后继续',
-          () => {
-            state.keep = !state.keep;
-            draw();
-          },
-          'padding:10px;margin-right:9px;color:' + muted + ';',
-        ) +
-        btn(
-          'apply',
-          '生成新图层   →',
-          () => {
-            if (!ready) return;
-            try {
-              request = { mode, p: { ...params() }, inputs: inputs() };
-              dialog.close();
-            } catch (e) {
-              el('previewStatus').textContent = e.message;
-            }
-          },
-          center +
-            card +
-            bold +
-            'width:146px;height:40px;background-color:' +
-            (ready ? violet : '#474452') +
-            ';color:' +
-            (ready ? '#1f1930' : '#aaa7b4') +
-            ';',
-        ),
+        (entry()
+          ? ''
+          : state.editing
+            ? btn(
+                'return',
+                '换背景',
+                () => {
+                  state.editing = false;
+                  request = { transition: true };
+                  dialog.close();
+                },
+                center + card + 'width:95px;height:40px;margin-right:10px;background-color:#393646;',
+              )
+            : btn(
+                'continue',
+                state.keep ? '✓  生成后继续' : '○  生成后继续',
+                () => {
+                  state.keep = !state.keep;
+                  draw();
+                },
+                'padding:10px;margin-right:9px;color:' + muted + ';',
+              )) +
+        (entry()
+          ? ''
+          : btn(
+              'apply',
+              state.editing ? '保存为新图层' : '生成新图层   →',
+              () => {
+                if (!ready) return;
+                try {
+                  request = { mode, p: { ...params() }, inputs: inputs() };
+                  dialog.close();
+                } catch (e) {
+                  el('previewStatus').textContent = e.message;
+                }
+              },
+              center +
+                card +
+                bold +
+                'width:146px;height:40px;background-color:' +
+                (ready ? violet : '#474452') +
+                ';color:' +
+                (ready ? '#1f1930' : '#aaa7b4') +
+                ';',
+            )),
       row + 'height:68px;padding:0 17px;background-color:#262531;',
     );
     const scroll = el('settings')?.scrollTop || 0;
@@ -450,33 +638,57 @@ async function workspace(doc, state) {
       preview = livePreview(
         (id) => (id === 'original' ? { checked: original } : el(id)),
         (options) => processEffect({}, mode, params(), inputs(), options),
-        [428, 308],
+        state.editing ? [590, 308] : [428, 308],
       );
       preview.update();
     } else {
-      jobs = jobs.then(async () => {
-        for (const [i, { layer }] of items.entries()) {
-          if (closed || version !== drawing) return;
-          try {
-            if (!icons.has(layer.id)) icons.set(layer.id, await layerIcon(doc, layer));
-            const icon = icons.get(layer.id);
-            if (closed || version !== drawing || !icon) continue;
-            const img = el('thumb' + i);
-            img.src = icon.url;
-            img.style.width = icon.w + 'px';
-            img.style.height = icon.h + 'px';
-            img.style.display = 'block';
-          } catch {
-            /* A layer without a thumbnail remains selectable by name. */
+      const list = el('layerList');
+      let shown = items.map((_, i) => i),
+        generation = 0;
+      function loadVisible() {
+        const token = ++generation;
+        const start = Math.max(0, Math.floor((list.scrollTop || 0) / 52) - 1);
+        const indices = shown.slice(start, start + 10);
+        jobs = jobs.then(async () => {
+          for (const i of indices) {
+            if (token !== generation) return;
+            const { layer } = items[i];
+            if (closed || version !== drawing) return;
+            try {
+              if (!icons.has(layer.id)) icons.set(layer.id, await layerIcon(doc, layer));
+              const icon = icons.get(layer.id);
+              if (closed || version !== drawing || !icon) continue;
+              const img = el('thumb' + i);
+              img.src = icon.url;
+              img.style.width = icon.w + 'px';
+              img.style.height = icon.h + 'px';
+              img.style.display = 'block';
+            } catch {
+              /* A layer without a thumbnail remains selectable by name. */
+            }
           }
-        }
+        });
+      }
+      list.addEventListener('scroll', loadVisible);
+      el('search').addEventListener('input', (e) => {
+        const query = e.target.value.trim().toLowerCase();
+        shown = [];
+        items.forEach(({ name, path, id }, i) => {
+          const match = (path + name + ' #' + id).toLowerCase().includes(query);
+          el('choose' + i).style.display = match ? 'flex' : 'none';
+          if (match) shown.push(i);
+        });
+        list.scrollTop = 0;
+        el('hits').textContent = shown.length + ' 个匹配';
+        loadVisible();
       });
+      loadVisible();
     }
   }
   document.body.appendChild(dialog);
   try {
     dialog.addEventListener('pointermove', (e) => {
-      if (drag) drag(e.clientX);
+      if (drag) drag(e.clientX, e.clientY);
     });
     for (const event of ['pointerup', 'pointercancel', 'pointerleave'])
       dialog.addEventListener(event, () => {
@@ -494,7 +706,7 @@ async function workspace(doc, state) {
 }
 export async function openStudio() {
   const state = {
-    mode: 4,
+    mode: 7,
     params: titles.map((_, i) => defaults(i)),
     refs: titles.map(() => ({})),
     keep: true,
@@ -505,9 +717,11 @@ export async function openStudio() {
     const doc = app.activeDocument;
     if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
       throw Error('请使用 RGB、8 位/通道的文档。');
+    state.params[7] = lensDefaults(doc);
     do {
       const job = await workspace(doc, state);
       if (!job) return;
+      if (job.transition) continue;
       try {
         const done = await core.executeAsModal(
           async (ctx) => {
@@ -517,7 +731,7 @@ export async function openStudio() {
           },
           { commandName: 'VecForge · ' + titles[job.mode] },
         );
-        if (!state.keep) return;
+        if (state.editing || !state.keep) return;
         state.message = done ? '已生成「' + titles[job.mode] + '」 · 可继续选择效果' : '已取消生成';
         state.original = false;
       } catch (e) {

@@ -10,6 +10,10 @@ const layers = ['立绘', '<标题>', '背景'].map((name, i) => ({
   id: i + 1,
   bounds: i === 1 ? { ...bounds, top: 70, bottom: 104 } : bounds,
 }));
+layers.push(
+  ...Array.from({ length: 210 }, (_, i) => ({ name: '图层' + i, id: 100 + i, visible: true, bounds })),
+);
+let crop;
 const writes = [],
   errors = [];
 const doc = {
@@ -35,6 +39,7 @@ const ps = {
   core: { executeAsModal: (fn) => fn({ hostControl: { suspendHistory() {}, resumeHistory() {} } }) },
   imaging: {
     getPixels({ layerID, sourceBounds: b }) {
+      if (layerID == null) crop = b;
       const width = b.right - b.left,
         height = b.bottom - b.top;
       const data = new Uint8Array(width * height * 4);
@@ -99,8 +104,30 @@ function createElement() {
     },
     async showModal() {
       try {
+        if (round === 0 && elements.visible) {
+          click('visible');
+          return;
+        }
+        if (round === 4 && elements.current) {
+          click('current');
+          return;
+        }
         round++;
         if (round === 1) {
+          await preview();
+          assert.ok(!elements.choose0);
+          elements.pxWidth.input({ target: { value: '80' } });
+          elements.pxHeight.input({ target: { value: '40' } });
+          elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 240, height: 180 });
+          elements.previewImage.pointerdown({ clientX: 60, clientY: 50 });
+          click('zoom');
+          await preview();
+        } else if (round === 2) {
+          assert.deepEqual({ ...crop }, { left: 6, top: 16, right: 114, bottom: 84 });
+          click('tab4');
+          elements.search.input({ target: { value: '#309' } });
+          assert.equal(elements.choose212.style.display, 'flex');
+          assert.equal(elements.choose0.style.display, 'none');
           click('apply');
           assert.ok(!closed);
           for (const i of [0, 1, 2, 3, 5, 6]) {
@@ -124,12 +151,13 @@ function createElement() {
           click('picksource');
           click('choose1');
           await preview();
-        } else if (round === 2) {
+        } else if (round === 3) {
           click('tab7');
+          click('preset3');
           click('choose1');
           click('choose2');
           await preview();
-        } else if (round === 3) {
+        } else if (round === 4) {
           click('tab8');
           click('choose0');
           await preview();
@@ -139,6 +167,11 @@ function createElement() {
           }
           click('type0');
           click('continue');
+        } else if (round === 5) {
+          click('preset1');
+          await preview();
+          click('preset2');
+          await preview();
         } else throw Error('unexpected reopen');
         click('apply');
         assert.ok(closed);
@@ -149,21 +182,30 @@ function createElement() {
     },
   };
 }
-await vm.runInNewContext('(async()=>{' + script + '\n})()', {
-  require: (id) => {
-    assert.equal(id, 'photoshop');
-    return ps;
-  },
-  setTimeout,
-  clearTimeout,
-  document: { body, createElement, getElementById: (id) => elements?.[id] },
-});
+const run = () =>
+  vm.runInNewContext('(async()=>{' + script + '\n})()', {
+    require: (id) => {
+      assert.equal(id, 'photoshop');
+      return ps;
+    },
+    setTimeout,
+    clearTimeout,
+    document: { body, createElement, getElementById: (id) => elements?.[id] },
+  });
+await run();
+if (failure) throw failure;
+await run();
+if (failure) throw failure;
+doc.activeLayers = [layers[2]];
+await run();
 if (failure) throw failure;
 assert.deepEqual(errors, []);
 assert.deepEqual(writes, [
+  ['VecForge · 液态玻璃 80 × 40', 1, 'above'],
   ['VecForge · 立绘绕字', 1, 'below'],
   ['VecForge · 液态玻璃', 2, 'above'],
   ['VecForge · 定向破碎 · 合成', 1, 'above'],
+  ['VecForge · 液态玻璃 108 × 58', 3, 'above'],
 ]);
 console.log(
   'Offline Studio passed: role selection, presets, comparison, wrap, glass, five burst previews and repeat generation',

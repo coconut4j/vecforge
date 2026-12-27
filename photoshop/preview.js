@@ -11,6 +11,7 @@ async function thumbnail(doc, area, w, h, layer) {
     bottom = Math.min(area.bottom, Math.ceil(b.bottom));
   const n = layer ? 4 : 1;
   const out = new Uint8Array(w * h * n);
+  if (layer?.composite) out.fill(255);
   if (right <= left || bottom <= top) return out;
   const sx = w / (area.right - area.left),
     sy = h / (area.bottom - area.top);
@@ -25,8 +26,7 @@ async function thumbnail(doc, area, w, h, layer) {
   const res = layer
     ? await imaging.getPixels({
         ...options,
-        layerID: layer.id,
-        applyAlpha: false,
+        ...(layer.composite ? { applyAlpha: true } : { layerID: layer.id, applyAlpha: false }),
         colorSpace: 'RGB',
         colorProfile: profile,
         componentSize: 8,
