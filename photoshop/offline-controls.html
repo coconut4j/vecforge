@@ -1,0 +1,16 @@
+<sp-heading size="S">液态玻璃 · VecForge</sp-heading>
+<sp-body size="S">选择形状后生成新像素图层。超过 2400 万像素请先画局部选区，再选「当前选区」。</sp-body>
+<sp-radio-group id="shape" column>
+  <sp-radio value="pill" checked>居中胶囊</sp-radio>
+  <sp-radio value="drop">圆透镜</sp-radio>
+  <sp-radio value="liquid">融合水滴</sp-radio>
+  <sp-radio value="selection">当前选区</sp-radio>
+</sp-radio-group>
+<sp-slider id="size" min="20" max="140" value="100"><sp-label slot="label">大小 %（选区除外）</sp-label></sp-slider>
+<sp-slider id="bend" min="-25" max="25" value="13"><sp-label slot="label">折射 %</sp-label></sp-slider>
+<sp-slider id="depth" min="1" max="28" value="11"><sp-label slot="label">边缘厚度 %</sp-label></sp-slider>
+<sp-slider id="frost" min="0" max="40" value="0"><sp-label slot="label">磨砂 ‰</sp-label></sp-slider>
+<sp-slider id="dispersion" min="0" max="35" value="4"><sp-label slot="label">色散 %</sp-label></sp-slider>
+<sp-slider id="light" min="0" max="360" value="235"><sp-label slot="label">光向 °</sp-label></sp-slider>
+<sp-slider id="shine" min="0" max="200" value="85"><sp-label slot="label">高光 %</sp-label></sp-slider>
+<sp-slider id="shadow" min="0" max="90" value="38"><sp-label slot="label">投影 %</sp-label></sp-slider>

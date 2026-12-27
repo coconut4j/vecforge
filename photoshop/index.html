@@ -3,31 +3,39 @@
 <head>
 <meta charset="utf-8">
 <style>
-body { padding: 14px; overflow: auto; }
-sp-slider { width: 100%; margin-bottom: 10px; }
-sp-button { margin: 3px; }
-sp-body { margin: 8px 0; }
+html {height:100%}
+body {margin:0;background:#202124;color:#f2f3f5;font-size:12px;display:flex;flex-direction:column;height:100%}
+header,footer {padding:12px;flex-shrink:0;background:#282a2e}
+.row,.tabs,.slot,.options {display:flex;flex-direction:row;align-items:center}
+.brand {font-weight:bold;font-size:16px;flex:1}
+.mark {background:#96e3d0;color:#142d29;border-radius:5px;padding:4px 6px;margin-right:7px;font-weight:bold}
+.tabs,.options {flex-wrap:wrap;margin:6px -2px 0}
+.tab,.chip,.link {cursor:pointer;font-size:12px}
+.tab,.chip {background:#35383e;padding:7px 5px;border-radius:5px;margin:2px;text-align:center;flex-grow:1}
+.tab {width:30%}
+.tab:hover,.chip:hover {background:#464951}
+.active,.active:hover {background:#96e3d0;color:#132c28;font-weight:bold}
+.link {color:#96e3d0;padding:4px}
+#content {overflow:auto;min-height:0;flex:1;padding:0 12px 12px}
+.title {font-weight:bold;font-size:13px;margin:14px 0 6px}
+.hint,#status,.label {font-size:11px;color:#bec3cc;line-height:16px}
+.slot {background:#2c2f34;margin:6px 0;padding:7px;border-radius:6px}
+.info {flex:1;min-width:0;margin-right:5px}
+.value {margin-top:3px;font-size:12px;word-break:break-all}
+.label {color:#96e3d0}
+.options {margin-bottom:8px}
+sp-slider {width:100%;margin:3px 0}
+footer {border-top:1px solid #3b3e43}
+#apply {width:100%;margin-top:8px}
+#status {margin-top:5px;color:#96e3d0}
 </style>
 </head>
 <body>
-<sp-heading size="S">液态玻璃 · VecForge</sp-heading>
-<sp-body size="S">选择形状后生成新像素图层。超过 2400 万像素请先画局部选区，再选「当前选区」。</sp-body>
-<sp-radio-group id="shape" column>
-  <sp-radio value="pill" checked>居中胶囊</sp-radio>
-  <sp-radio value="drop">圆透镜</sp-radio>
-  <sp-radio value="liquid">融合水滴</sp-radio>
-  <sp-radio value="selection">当前选区</sp-radio>
-</sp-radio-group>
-<sp-slider id="size" min="20" max="140" value="100"><sp-label slot="label">大小 %（选区除外）</sp-label></sp-slider>
-<sp-slider id="bend" min="-25" max="25" value="13"><sp-label slot="label">折射 %</sp-label></sp-slider>
-<sp-slider id="depth" min="1" max="28" value="11"><sp-label slot="label">边缘厚度 %</sp-label></sp-slider>
-<sp-slider id="frost" min="0" max="40" value="0"><sp-label slot="label">磨砂 ‰</sp-label></sp-slider>
-<sp-slider id="dispersion" min="0" max="35" value="4"><sp-label slot="label">色散 %</sp-label></sp-slider>
-<sp-slider id="light" min="0" max="360" value="235"><sp-label slot="label">光向 °</sp-label></sp-slider>
-<sp-slider id="shine" min="0" max="200" value="85"><sp-label slot="label">高光 %</sp-label></sp-slider>
-<sp-slider id="shadow" min="0" max="90" value="38"><sp-label slot="label">投影 %</sp-label></sp-slider>
-<sp-button variant="cta" id="layer">生成折射图层</sp-button>
-<sp-button variant="secondary" id="rim">仅生成透明质感</sp-button>
-<sp-body id="status" size="S">请打开 RGB 文档。折射取自可见合成，调整前请撤销上次生成。</sp-body>
+<header>
+<div class="row"><div class="mark">VF</div><div class="brand">VecForge</div><div class="link" id="reset">重置当前效果</div></div>
+<div class="tabs" id="tabs"></div>
+</header>
+<div id="content"></div>
+<footer><div id="output" class="hint"></div><sp-button id="apply" variant="cta">生成新图层</sp-button><div id="status"></div></footer>
 <script src="main.js"></script>
 </body></html>

@@ -5,14 +5,21 @@ import vm from 'node:vm';
 const load = (name) => readFile('photoshop/dist/' + name, 'utf8');
 const html = await load(JSON.parse(await load('manifest.json')).main);
 const controls = {};
-for (const [, tag, id] of html.matchAll(/<([^>]*?id="([^"]+)"[^>]*)>/g)) {
-  controls[id] = {
-    value: tag.match(/value="([^"]+)"/)?.[1],
-    addEventListener(type, fn) {
-      this[type] = fn;
-    },
-  };
+function mount(html) {
+  for (const [, tag, id] of html.matchAll(/<([^>]*?id="([^"]+)"[^>]*)>/g)) {
+    controls[id] = {
+      style: {},
+      set innerHTML(markup) {
+        mount(markup);
+      },
+      value: tag.match(/value="([^"]+)"/)?.[1],
+      addEventListener(type, fn) {
+        this[type] = fn;
+      },
+    };
+  }
 }
+mount(html);
 const w = 180,
   h = 100;
 let shape = 'pill',
@@ -65,7 +72,18 @@ const ps = {
     },
   },
 };
+let tick;
+const panelDoc = ps.app.activeDocument;
+const bg = { id: 2, name: '底图', visible: true };
+panelDoc.layers = [bg];
+panelDoc.activeLayers = [bg];
+panelDoc.createLayer = () => ({ id: 42, move: () => {} });
+ps.constants.LayerKind = { GROUP: 'group' };
+ps.constants.ElementPlacement = { PLACEBEFORE: 'before', PLACEAFTER: 'after' };
 vm.runInNewContext(await load('main.js'), {
+  setInterval(fn) {
+    tick = fn;
+  },
   require: (id) => {
     assert.equal(id, 'photoshop');
     return ps;
@@ -75,23 +93,34 @@ vm.runInNewContext(await load('main.js'), {
     querySelectorAll: () => [{ checked: true, getAttribute: () => shape }],
   },
 });
-await controls.layer.click();
+assert.equal(controls.apply.disabled, true);
+controls.tab7.click();
+controls.shape2.click();
+controls.bindsource.click();
+await controls.apply.click();
 assert.equal(pixels.length, w * h * 4);
 assert.equal(pixels[3], 0);
 assert.equal(pixels[(50 * w + 90) * 4 + 3], 255);
 assert.notEqual(pixels[(29 * w + 90) * 4], src[(29 * w + 90) * 3]);
 shape = 'selection';
-await controls.rim.click();
+panelDoc.selection = { bounds: { left: 12, top: 15, right: 42, bottom: 55 } };
+controls.shape1.click();
+controls.rim1.click();
+await controls.apply.click();
 assert.equal(pixels[(50 * w + 90) * 4 + 3], 0);
 assert.ok(pixels[(32 * w + 25) * 4 + 3] > 0);
 failed = true;
-await controls.layer.click();
+controls.rim0.click();
+await controls.apply.click();
 assert.match(controls.status.textContent, /test rollback/);
 assert.deepEqual(commits, [true, true, false]);
 assert.equal(released, 7);
 console.log('UXP mock passed: pixel layer, offset selection, rollback and disposal');
 
 // Execute the portable bundle with the same Photoshop mock, without manifest or panel.
+
+mount(await readFile('photoshop/offline-controls.html', 'utf8'));
+mount('<button id="layer"></button><button id="rim"></button>');
 const portable = await load('VecForge-Glass.psjs');
 const alerts = [];
 ps.app.showAlert = (message) => alerts.push(message);
@@ -527,3 +556,81 @@ assert.ok(events.every((v) => v === 'thumb'));
 await simulate(true);
 assert.deepEqual(events, ['thumb', 'thumb', 'full', 'full', 'write']);
 console.log('Seven live previews, pyramid alignment, cache, cancel and full resolution apply passed');
+
+// Exercise the actual panel bundle with a nested layer and an unrelated active layer.
+{
+  const art = { id: 101, name: '立绘', visible: true, bounds: { left: 68, top: 10, right: 112, bottom: 90 } };
+  const text = {
+    id: 102,
+    name: '文字',
+    visible: true,
+    bounds: { left: 20, top: 40, right: 160, bottom: 60 },
+  };
+  const other = { id: 103, name: '无关' };
+  const moved = [],
+    sampled = [];
+  Object.assign(doc, {
+    width: w,
+    height: h,
+    selection: null,
+    layers: [art, other, { kind: 'group', layers: [text] }, bg],
+    createLayer: () => ({ id: 42, move: (target, how) => moved.push([target.id, how]) }),
+  });
+  ps.imaging.getPixels = ({ layerID, sourceBounds: b }) => {
+    sampled.push(layerID);
+    const layer = [art, text, bg].find((l) => l.id === layerID);
+    const r = layer.bounds || { left: 0, top: 0, right: w, bottom: h };
+    const width = b.right - b.left,
+      height = b.bottom - b.top;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = b.top; y < b.bottom; y++)
+      for (let x = b.left; x < b.right; x++) {
+        if (x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+          data.set([100, 130, 170, 255], 4 * ((y - b.top) * width + x - b.left));
+      }
+    return image(width, height, 4, data, b.left, b.top);
+  };
+  ps.imaging.putPixels = ({ imageData }) => assert.ok(imageData.bytes.some((v, i) => i % 4 === 3 && v));
+  const bind = (key, l) => {
+    doc.activeLayers = [l];
+    controls['bind' + key].click();
+  };
+  controls.tab4.click();
+  bind('front', art);
+  bind('source', art);
+  assert.equal(controls.apply.disabled, true);
+  bind('source', text);
+  doc.activeLayers = [other];
+  await controls.apply.click();
+  assert.deepEqual(sampled.splice(0), [102, 101], controls.status.textContent);
+  assert.deepEqual(moved.pop(), [101, 'after'], controls.status.textContent);
+  assert.equal(text.visible, false);
+  text.visible = true;
+  controls.tab7.click();
+  controls.reset.click();
+  bind('silhouette', text);
+  bind('source', bg);
+  doc.activeLayers = [other];
+  await controls.apply.click();
+  assert.deepEqual(sampled.splice(0), [102, 2], controls.status.textContent);
+  assert.deepEqual(moved.pop(), [102, 'before'], controls.status.textContent);
+  assert.equal(text.visible, false);
+  controls.tab8.click();
+  bind('source', art);
+  doc.activeLayers = [other];
+  await controls.apply.click();
+  assert.deepEqual(sampled.splice(0), [101]);
+  assert.deepEqual(moved.pop(), [101, 'before'], controls.status.textContent);
+  assert.equal(art.visible, false);
+  doc.layers.shift();
+  await controls.apply.click();
+  assert.match(controls.status.textContent, /移除/);
+  doc.id++;
+  tick();
+  assert.equal(controls.apply.disabled, true);
+  controls.tab4.click();
+  assert.equal(controls.valuesource.textContent, '未绑定');
+  console.log(
+    'Panel bindings passed: nested wrap, silhouette glass, alpha burst, duplicate, deletion and document switch',
+  );
+}

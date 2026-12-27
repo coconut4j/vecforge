@@ -4,11 +4,12 @@ const el = (id) => document.getElementById(id);
 const sRGB = 'sRGB IEC61966-2.1';
 
 const pixelLimit = 24_000_000;
-function region(doc, shape, pass, p) {
+function region(doc, shape, pass, p, silhouette) {
   const { width, height } = doc;
-  if (width * height <= pixelLimit) return { left: 0, top: 0, right: width, bottom: height };
-  if (shape !== 'selection') throw Error('整图超过 2400 万像素，请画局部选区并选择「当前选区」。');
-  const bounds = doc.selection?.bounds;
+  if (!silhouette && width * height <= pixelLimit) return { left: 0, top: 0, right: width, bottom: height };
+  if (!silhouette && shape !== 'selection')
+    throw Error('整图超过 2400 万像素，请画局部选区并选择「当前选区」。');
+  const bounds = silhouette ? silhouette.boundsNoEffects || silhouette.bounds : doc.selection?.bounds;
   if (!bounds) throw Error('请先建立局部选区。大图选区需要 Photoshop 25.0 或更高版本。');
   const left = Math.max(0, Math.floor(bounds.left)),
     top = Math.max(0, Math.floor(bounds.top));
@@ -74,32 +75,53 @@ export async function readPixels(doc, selection, area, layerID, allowFull = fals
           out[4 * j + 2] = data[i + 2];
         }
       }
-    if (selection && (!inside || (!outside && !allowFull)))
-      throw Error('请先建立局部选区，不能全选或留空。');
+    if (selection && (!inside || (!outside && !allowFull))) throw Error('请先建立局部选区，不能全选或留空。');
     return out;
   } finally {
     image.dispose();
   }
 }
 
-async function generate(ctx, pass, shape, p) {
+export async function generate(ctx, pass, shape, p, { silhouette, source } = {}) {
   if (!app.documents.length) throw Error('请先打开文档。');
   const doc = app.activeDocument;
-  if (
-    doc.mode !== constants.DocumentMode.RGB ||
-    doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT
-  )
+  if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
     throw Error('请使用 RGB、8 位/通道的文档。');
-  const area = region(doc, shape, pass, p);
+  const area = region(doc, shape, pass, p, silhouette);
   const w = area.right - area.left,
     h = area.bottom - area.top;
-  const mask = shape === 'selection' ? await readPixels(doc, true, area) : undefined;
-  const src = pass === 'layer' ? await readPixels(doc, false, area) : new Uint8Array(0);
+  let mask = shape === 'selection' ? await readPixels(doc, true, area) : undefined;
+  if (silhouette) {
+    const pixels = await readPixels(doc, false, area, silhouette.id);
+    mask = new Uint8Array(w * h);
+    for (let i = 0; i < mask.length; i++) mask[i] = pixels[4 * i + 3];
+    if (!mask.some((a) => a >= 128) || !mask.some((a) => a < 128))
+      throw Error('请选择带透明轮廓的文字或图形层。');
+  }
+  const src = pass === 'layer' ? await readPixels(doc, false, area, source?.id) : new Uint8Array(0);
+  if (source && pass === 'layer') {
+    for (let i = 0; i < src.length; i += 4) {
+      const alpha = src[i + 3] / 255;
+      for (let c = 0; c < 3; c++) src[i + c] = Math.round(src[i + c] * alpha + 255 * (1 - alpha));
+    }
+  }
   if (ctx.isCancelled) return;
   const rgba = render(src, w, h, field(w, h, p, shape, mask), p, pass, area.scale);
   if (ctx.isCancelled) return;
   const name = pass === 'layer' ? 'VecForge · 液态玻璃' : 'VecForge · 透明质感';
-  await writePixels(ctx, doc, area, rgba, name);
+  const anchor = silhouette ?? source;
+  await writePixels(
+    ctx,
+    doc,
+    area,
+    rgba,
+    name,
+    anchor &&
+      (async (output) => {
+        await output.move(anchor, constants.ElementPlacement.PLACEBEFORE);
+        if (silhouette && pass === 'layer') silhouette.visible = false;
+      }),
+  );
 }
 
 export async function writePixels(ctx, doc, area, rgba, name, arrange) {
@@ -136,14 +158,16 @@ export async function writePixels(ctx, doc, area, rgba, name, arrange) {
   }
 }
 
-export function parameters() {
-  const shape = Array.from(document.querySelectorAll('sp-radio'))
-    .find((r) => r.checked)
-    ?.getAttribute('value');
+export function parameters(selectedShape, values) {
+  const shape =
+    selectedShape ??
+    Array.from(document.querySelectorAll('sp-radio'))
+      .find((r) => r.checked)
+      ?.getAttribute('value');
   if (!shape) throw Error('请选择形状。');
   const p = { ...defaults, x: 0.5, y: 0.5 };
   for (const key of ['size', 'bend', 'depth', 'frost', 'dispersion', 'light', 'shine', 'shadow']) {
-    const value = Number(el(key).value);
+    const value = Number(values ? values[key] : el(key).value);
     if (!Number.isFinite(value)) throw Error('参数读取失败 ' + key);
     p[key] = value / (key === 'light' ? 1 : key === 'frost' ? 1000 : 100);
   }

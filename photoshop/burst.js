@@ -18,8 +18,7 @@ function fill(points, w, h, paint) {
       l = Math.min(x, l);
       r = Math.max(x, r);
     }
-    for (let x = Math.max(0, Math.ceil(l - 0.5)); x < Math.min(w, r - 0.5); x++)
-      paint(x, y, 4 * (y * w + x));
+    for (let x = Math.max(0, Math.ceil(l - 0.5)); x < Math.min(w, r - 0.5); x++) paint(x, y, 4 * (y * w + x));
   }
 }
 
@@ -75,14 +74,12 @@ function pixels(src, mask, w, h, box, p, only) {
   return out;
 }
 
-async function apply(ctx, p, only) {
+export async function apply(ctx, p, only, source) {
   const doc = app.activeDocument;
-  if (
-    doc.mode !== constants.DocumentMode.RGB ||
-    doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT
-  )
+  if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
     throw Error('请使用 RGB 8 位文档。');
-  const b = doc.selection?.bounds;
+  const selection = doc.selection?.bounds;
+  const b = selection ?? source?.boundsNoEffects ?? source?.bounds;
   if (!b) throw Error('请先建立局部选区。');
   const x = Math.max(0, Math.floor(b.left)),
     y = Math.max(0, Math.floor(b.top));
@@ -93,9 +90,7 @@ async function apply(ctx, p, only) {
   const length = (Math.max(width, height) * p.length) / 100;
   const side = p.mode === 'shards' ? (length * p.spread) / 100 : 0;
   const extra =
-    p.mode === 'pulse'
-      ? (Math.min(width, height) * p.gap * p.bands) / 100
-      : Math.max(width, height) * 0.08;
+    p.mode === 'pulse' ? (Math.min(width, height) * p.gap * p.bands) / 100 : Math.max(width, height) * 0.08;
   const margin = (d, n) =>
     Math.ceil(3 + extra + (p.mode === 'pulse' ? 0 : Math.max(0, d) * length + Math.abs(n) * side));
   const area = {
@@ -107,15 +102,48 @@ async function apply(ctx, p, only) {
   const w = area.right - area.left,
     h = area.bottom - area.top;
   if (w * h > 24000000) throw Error('选区含效果边距超过 2400 万像素，请减小选区或距离。');
-  const mask = await readPixels(doc, true, area);
-  const src = only && p.mode === 'pulse' ? null : await readPixels(doc, false, area);
+  const mask = selection
+    ? await readPixels(doc, true, area, undefined, !!source)
+    : new Uint8Array(w * h).fill(255);
+  const src = !source && only && p.mode === 'pulse' ? null : await readPixels(doc, false, area, source?.id);
+  if (source) {
+    for (let i = 0; i < mask.length; i++) mask[i] = Math.round((mask[i] * src[i * 4 + 3]) / 255);
+    if (!mask.some(Boolean)) throw Error('破碎范围内没有像素，请检查素材与选区。');
+  }
   if (ctx.isCancelled) return;
   const box = { x: x - area.left, y: y - area.top, w: width, h: height };
   const result = pixels(src, mask, w, h, box, p, only);
   if (ctx.isCancelled) return;
+  if (source && !result.some((v, i) => i % 4 === 3 && v))
+    throw Error('效果超出画布或没有碎片，请调整方向或范围。');
   const label = { pulse: '轮廓扩散', shards: '定向破碎', trail: '取色拖尾' }[p.mode];
-  await writePixels(ctx, doc, area, result, 'VecForge · ' + label + (only ? ' · 特效' : ' · 合成'));
+  await writePixels(
+    ctx,
+    doc,
+    area,
+    result,
+    'VecForge · ' + label + (only ? ' · 特效' : ' · 合成'),
+    source &&
+      (async (output) => {
+        await output.move(source, constants.ElementPlacement.PLACEBEFORE);
+        if (!selection && !only) source.visible = false;
+      }),
+  );
 }
+
+export const sliders = [
+  ['angle', '方向 °', -180, 180],
+  ['length', '飞散或拖尾距离 %', 1, 85],
+  ['count', '碎片或拖尾密度', 12, 480],
+  ['start', '起碎点 %', 0, 90],
+  ['spread', '散开或收尖 %', 0, 100],
+  ['turn', '旋转 °', 0, 180],
+  ['seed', '随机种子', 1, 999],
+  ['bands', '扩散层数', 1, 10],
+  ['gap', '扩散间距 %', 1, 10],
+  ['width', '扩散线宽 %', 5, 100],
+  ['fade', '渐隐 %', 0, 100],
+];
 
 export async function openBurst() {
   let dialog;
@@ -123,19 +151,6 @@ export async function openBurst() {
     if (!app.documents.length || !app.activeDocument.selection?.bounds)
       throw Error('请先打开图片并建立局部选区。');
     dialog = document.createElement('dialog');
-    const sliders = [
-      ['angle', '方向 °', -180, 180],
-      ['length', '飞散或拖尾距离 %', 1, 85],
-      ['count', '碎片或拖尾密度', 12, 480],
-      ['start', '起碎点 %', 0, 90],
-      ['spread', '散开或收尖 %', 0, 100],
-      ['turn', '旋转 °', 0, 180],
-      ['seed', '随机种子', 1, 999],
-      ['bands', '扩散层数', 1, 10],
-      ['gap', '扩散间距 %', 1, 10],
-      ['width', '扩散线宽 %', 5, 100],
-      ['fade', '渐隐 %', 0, 100],
-    ];
     dialog.innerHTML =
       '<sp-heading size="S">VecForge · 轮廓与破碎</sp-heading>' +
       '<sp-radio-group column><sp-radio value="triangle" checked>三角破碎</sp-radio><sp-radio value="block">方块破碎</sp-radio><sp-radio value="strip">横切片</sp-radio><sp-radio value="trail">取色拖尾</sp-radio><sp-radio value="pulse">轮廓扩散</sp-radio></sp-radio-group>' +

@@ -16,9 +16,7 @@ await build({
   format: 'cjs',
 });
 // Portable script with inline controls, optics and Photoshop adapter.
-const html = await readFile('photoshop/index.html', 'utf8');
-const controls = html
-  .slice(html.indexOf('<sp-heading'), html.indexOf('<sp-button'))
+const controls = (await readFile('photoshop/offline-controls.html', 'utf8'))
   .replaceAll('<sp-slider ', '<sp-slider style="width:380px;margin-bottom:8px" ');
 await build({
   entryPoints: ['photoshop/offline.js'],

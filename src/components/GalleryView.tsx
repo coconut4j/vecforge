@@ -150,7 +150,17 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <ArrowUpRight size={16} className="text-zinc-500"/>
           </button>)}
         </div>
-        <section aria-label="Photoshop 离线脚本" className="mb-6">
+        <section aria-label="Photoshop 插件与脚本" className="mb-6">
+          <a href={new URL('../../photoshop/dist/VecForge-Glass-UXP.zip',import.meta.url).href} download="VecForge-Studio-UXP.zip"
+            className="mb-4 flex items-center gap-3 rounded-xl border border-teal-400/30 bg-teal-950/40 p-4 hover:border-teal-300">
+            <Layers size={23} className="text-teal-300"/>
+            <div className="flex-1">
+              <div className="font-semibold">VecForge Studio · Photoshop 常驻面板</div>
+              <div className="text-xs mt-1 text-zinc-300">手动绑定图层 · 立绘绕字、液态玻璃、破碎等 9 种效果</div>
+              <div className="text-xs mt-1 text-zinc-400">PS 25+ · 解压后用 UXP Developer Tool 加载 manifest.json，在「增效工具」中打开并拖到侧栏停靠</div>
+            </div>
+            <span className="text-xs text-teal-300">下载面板 ZIP</span><Download size={18} className="text-teal-300"/>
+          </a>
           <h2 className="mb-3 font-semibold">Photoshop 离线脚本 <span className="text-xs font-normal text-zinc-400 ml-2">处理已有图层与选区 · 下载 ZIP</span></h2>
           <div className="grid lg:grid-cols-3 gap-3">
             {[

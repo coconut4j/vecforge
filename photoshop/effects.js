@@ -5,10 +5,18 @@ import { pair, wrapStrip, wrapDefaults } from './wrap';
 import { chrome, deform, initial, styles, finishes } from '../src/effects/kernel';
 import { readPixels, writePixels } from './engine';
 const { app, core, constants } = require('photoshop');
-const names = ['水波置换', 'MAP 图层置换', '液态金属', '动态文字', '立绘绕字', '线描与网点', '人物与背景'];
+export const names = [
+  '水波置换',
+  'MAP 图层置换',
+  '液态金属',
+  '动态文字',
+  '立绘绕字',
+  '线描与网点',
+  '人物与背景',
+];
 
-async function composite(ctx, doc, p, preview) {
-  const { front, source } = pair(doc);
+async function composite(ctx, doc, p, preview, inputs) {
+  const { front, source } = inputs ?? pair(doc);
   if (!source.visible) throw Error('请显示下层背景。');
   const selection = doc.selection?.bounds;
   const bounds = [front, source].map((l) => l.boundsNoEffects || l.bounds);
@@ -78,14 +86,15 @@ async function composite(ctx, doc, p, preview) {
   });
 }
 
-async function apply(ctx, mode, p, preview) {
+export async function apply(ctx, mode, p, preview, inputs) {
   const doc = app.activeDocument,
-    layers = mode === 4 ? pair(doc) : null,
-    layer = layers?.source ?? doc.activeLayers[0];
+    layers = mode === 4 ? (inputs ?? pair(doc)) : null,
+    layer = inputs?.source ?? layers?.source ?? doc.activeLayers[0];
   if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
     throw Error('请使用 RGB 8 位文档。');
-  if (mode === 6) return composite(ctx, doc, p, preview);
+  if (mode === 6) return composite(ctx, doc, p, preview, inputs);
   if (!layer) throw Error('请选择原图层。');
+  const arrange = inputs ? (output) => output.move(layer, constants.ElementPlacement.PLACEBEFORE) : undefined;
   const selection = doc.selection?.bounds;
   const b = selection || layer.boundsNoEffects || layer.bounds;
   const x = Math.max(0, Math.floor(b.left)),
@@ -113,7 +122,7 @@ async function apply(ctx, mode, p, preview) {
   if (w * h > 24000000) throw Error('含边距超过 2400 万像素，请缩小选区。');
   let map;
   if (mode === 1) {
-    const target = Array.from(doc.layers).find((l) => l.name === 'MAP' && l.id !== layer.id);
+    const target = inputs?.map ?? Array.from(doc.layers).find((l) => l.name === 'MAP' && l.id !== layer.id);
     if (!target) throw Error('请在顶层放一张名为 MAP 的置换图，选中原图层再运行。');
     map = preview ? await read(target) : await readPixels(doc, false, area, target.id);
   }
@@ -144,7 +153,7 @@ async function apply(ctx, mode, p, preview) {
     });
     if (preview) return { w, h, pixels: result, white: p.paper !== 1 };
     if (!result.some((v, i) => i % 4 === 3 && v)) throw Error('没有生成可见纹理，请切换黑线或白线。');
-    if (!ctx.isCancelled) await writePixels(ctx, doc, area, result, 'VecForge · ' + names[mode]);
+    if (!ctx.isCancelled) await writePixels(ctx, doc, area, result, 'VecForge · ' + names[mode], arrange);
     return;
   }
   const box = {
@@ -170,46 +179,47 @@ async function apply(ctx, mode, p, preview) {
   }
   const out = alpha ? chrome(alpha, w, h, p) : deform(src, w, h, p, mode === 3, map, box);
   if (preview) return { w, h, pixels: out };
-  if (!ctx.isCancelled) await writePixels(ctx, doc, area, out, 'VecForge · ' + names[mode]);
+  if (!ctx.isCancelled) await writePixels(ctx, doc, area, out, 'VecForge · ' + names[mode], arrange);
 }
+
+export const recipes = [
+  ['轻柔', { reachPx: 95, sun: -135, glow: 40, cast: 34, drift: 12, bleed: 25 }],
+  ['竞速', { reachPx: 195, sun: -135, glow: 98, cast: 79, drift: 56, bleed: 73 }],
+  ['下沉', { reachPx: 165, sun: -45, glow: 75, cast: 60, drift: -42, bleed: 50 }],
+];
+export const interaction = [
+  ['reachPx', '影响范围 px', 5, 1200],
+  ['sun', '光源方向 °', -180, 180],
+  ['glow', '轮廓光 %', 0, 100],
+  ['cast', '投影 %', 0, 100],
+  ['drift', '背景弯曲 % · 正上负下', -90, 90],
+  ['bleed', '边缘融合 %', 0, 100],
+];
+export const screens = [
+  ['pitch', '间距 px', 3, 150],
+  ['tilt', '角度 °', -90, 90],
+  ['tone', '明暗对比 %', 10, 250],
+];
+export const controls = [
+  ['lift', '弧高 % · 正向上，负向下', -150, 150],
+  ['lead', '提前距离 % · 越大越早起弯', 10, 600],
+  ['curve', '弧线收紧 · 越大越贴近边缘', 0, 100],
+  ['squeeze', '近处压扁 %', 0, 70],
+];
+export const sliders = [
+  ['amount', '强度 %', -95, 95],
+  ['cycles', '周期', 1, 12],
+  ['phase', '相位 °', 0, 360],
+  ['angle', '置换方向 / 金属光向 °', -180, 180],
+  ['bevel', '金属倒角 %', 1, 25],
+  ['contrast', '金属对比度 %', 50, 180],
+];
 
 export async function openEffects() {
   let dialog, preview;
   try {
     if (!app.documents.length) throw Error('请先打开文档。');
     dialog = document.createElement('dialog');
-    const recipes = [
-      ['轻柔', { reachPx: 95, sun: -135, glow: 40, cast: 34, drift: 12, bleed: 25 }],
-      ['竞速', { reachPx: 195, sun: -135, glow: 98, cast: 79, drift: 56, bleed: 73 }],
-      ['下沉', { reachPx: 165, sun: -45, glow: 75, cast: 60, drift: -42, bleed: 50 }],
-    ];
-    const interaction = [
-      ['reachPx', '影响范围 px', 5, 1200],
-      ['sun', '光源方向 °', -180, 180],
-      ['glow', '轮廓光 %', 0, 100],
-      ['cast', '投影 %', 0, 100],
-      ['drift', '背景弯曲 % · 正上负下', -90, 90],
-      ['bleed', '边缘融合 %', 0, 100],
-    ];
-    const screens = [
-      ['pitch', '间距 px', 3, 150],
-      ['tilt', '角度 °', -90, 90],
-      ['tone', '明暗对比 %', 10, 250],
-    ];
-    const controls = [
-      ['lift', '弧高 % · 正向上，负向下', -150, 150],
-      ['lead', '提前距离 % · 越大越早起弯', 10, 600],
-      ['curve', '弧线收紧 · 越大越贴近边缘', 0, 100],
-      ['squeeze', '近处压扁 %', 0, 70],
-    ];
-    const sliders = [
-      ['amount', '强度 %', -95, 95],
-      ['cycles', '周期', 1, 12],
-      ['phase', '相位 °', 0, 360],
-      ['angle', '置换方向 / 金属光向 °', -180, 180],
-      ['bevel', '金属倒角 %', 1, 25],
-      ['contrast', '金属对比度 %', 50, 180],
-    ];
     const group = (id, items) =>
       `<sp-radio-group column id="${id}">${items.map((v, i) => `<sp-radio value="${id === 'mode' ? names.indexOf(v) : i}" ${i ? '' : 'checked'}>${v}</sp-radio>`).join('')}</sp-radio-group>`;
     const render = (list, values) =>
