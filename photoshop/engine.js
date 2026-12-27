@@ -1,3 +1,4 @@
+import { frame } from './preview';
 import { defaults, field, render } from '../src/glass/optics';
 const { app, core, imaging, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
@@ -82,31 +83,44 @@ export async function readPixels(doc, selection, area, layerID, allowFull = fals
   }
 }
 
-export async function generate(ctx, pass, shape, p, { silhouette, source } = {}) {
+export async function generate(ctx, pass, shape, p, { silhouette, source } = {}, preview) {
   if (!app.documents.length) throw Error('请先打开文档。');
   const doc = app.activeDocument;
   if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
     throw Error('请使用 RGB、8 位/通道的文档。');
   const area = region(doc, shape, pass, p, silhouette);
-  const w = area.right - area.left,
-    h = area.bottom - area.top;
-  let mask = shape === 'selection' ? await readPixels(doc, true, area) : undefined;
+  if (shape === 'selection' && (source || preview) && !doc.selection?.bounds)
+    throw Error('请先在 PS 里建立选区，或改用图层轮廓。');
+  const { w, h, read, scale } = frame(doc, area, preview);
+  const sample = (layer) => (preview ? read(layer) : readPixels(doc, false, area, layer?.id));
+  if (preview?.original) return { w, h, pixels: await read(source || silhouette) };
+  let mask = shape === 'selection' ? (preview ? await read() : await readPixels(doc, true, area)) : undefined;
   if (silhouette) {
-    const pixels = await readPixels(doc, false, area, silhouette.id);
+    const pixels = await sample(silhouette);
     mask = new Uint8Array(w * h);
     for (let i = 0; i < mask.length; i++) mask[i] = pixels[4 * i + 3];
     if (!mask.some((a) => a >= 128) || !mask.some((a) => a < 128))
       throw Error('请选择带透明轮廓的文字或图形层。');
   }
-  const src = pass === 'layer' ? await readPixels(doc, false, area, source?.id) : new Uint8Array(0);
+  const src = pass === 'layer' ? await sample(source) : new Uint8Array(0);
   if (source && pass === 'layer') {
     for (let i = 0; i < src.length; i += 4) {
       const alpha = src[i + 3] / 255;
+      src[i + 3] = 255;
       for (let c = 0; c < 3; c++) src[i + c] = Math.round(src[i + c] * alpha + 255 * (1 - alpha));
     }
   }
   if (ctx.isCancelled) return;
-  const rgba = render(src, w, h, field(w, h, p, shape, mask), p, pass, area.scale);
+  const rgba = render(
+    src,
+    w,
+    h,
+    field(w, h, p, shape, mask),
+    p,
+    pass,
+    area.scale ? area.scale * scale : undefined,
+  );
+  if (preview) return pass === 'layer' ? { w, h, pixels: src, front: rgba } : { w, h, pixels: rgba };
   if (ctx.isCancelled) return;
   const name = pass === 'layer' ? 'VecForge · 液态玻璃' : 'VecForge · 透明质感';
   const anchor = silhouette ?? source;

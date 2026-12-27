@@ -1,45 +1,6 @@
-import { generate, parameters } from './engine';
-import { apply as effect, names, sliders, screens, controls, interaction, recipes } from './effects';
-import { apply as burst, sliders as burstSliders } from './burst';
-import { preset } from '../src/burst/geometry';
-import { initial, finishes, styles } from '../src/effects/kernel';
-import { interactionDefaults, passes, tints } from './interaction';
-import { screenDefaults } from './screen';
-import { wrapDefaults } from './wrap';
+import { defaults, titles, glass, shards, layout, processEffect } from './studio-model';
 const { app, core, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
-const glass = 7,
-  shards = 8;
-const titles = [...names, '液态玻璃', '破碎效果'];
-const shapes = ['custom', 'selection', 'pill', 'drop', 'liquid'];
-const kinds = ['triangle', 'block', 'strip', 'trail', 'pulse'];
-const glassSliders = [
-  ['size', '大小 %', 20, 140],
-  ['bend', '折射 %', -25, 25],
-  ['depth', '边缘厚度 %', 1, 28],
-  ['frost', '磨砂 ‰', 0, 40],
-  ['dispersion', '色散 %', 0, 35],
-  ['light', '光向 °', 0, 360],
-  ['shine', '高光 %', 0, 200],
-  ['shadow', '投影 %', 0, 90],
-];
-function defaults(mode) {
-  if (mode === glass)
-    return {
-      shape: 0,
-      rim: 0,
-      size: 100,
-      bend: 13,
-      depth: 11,
-      frost: 0,
-      dispersion: 4,
-      light: 235,
-      shine: 85,
-      shadow: 38,
-    };
-  if (mode === shards) return { ...preset, type: 0, only: 0 };
-  return { ...initial, ...wrapDefaults, ...interactionDefaults, ...screenDefaults };
-}
 const states = titles.map((_, i) => defaults(i));
 const bindings = titles.map(() => ({}));
 let mode = 4,
@@ -144,93 +105,9 @@ function render() {
       ),
     )
     .join('');
-  let head = '',
-    extra = '',
-    list = sliders.slice(0, 4),
-    note = '新图层放在素材上方。有选区时只处理选区。';
-  fields = [['source', '素材图层']];
-  switch (mode) {
-    case 1:
-      fields.push(['map', '置换图']);
-      break;
-    case 2:
-      list = sliders.slice(3);
-      extra = options('finish', finishes);
-      break;
-    case 3:
-      list = sliders.slice(0, 3);
-      extra = options('style', styles);
-      break;
-    case 4:
-      fields = [
-        ['front', '立绘 · 透明背景'],
-        ['source', '文字或图案'],
-      ];
-      list = controls;
-      note = '新文字放在立绘下方。无选区时隐藏原文字，有选区时保留。';
-      break;
-    case 5:
-      list = screens;
-      extra =
-        options('pattern', ['平行线', '圆点', '交叉排线']) + options('paper', ['黑线', '白线', '原图色']);
-      break;
-    case 6:
-      fields = [
-        ['front', '人物 · 透明背景'],
-        ['source', '背景'],
-      ];
-      list = interaction;
-      extra =
-        '<div class="options">' +
-        recipes
-          .map(([name, values], i) =>
-            button('recipe' + i, name, () => {
-              Object.assign(p, values);
-              render();
-            }),
-          )
-          .join('') +
-        '</div>' +
-        options('pass', passes) +
-        '<div class="hint">轮廓光颜色</div>' +
-        options('tint', tints);
-      note = '合成层放在人物上方。背景有透明区域时，完整合成会隐藏两张原层。';
-      break;
-    case glass:
-      head =
-        '<div class="title">玻璃形状</div>' +
-        options('shape', ['图层轮廓', '当前选区', '胶囊', '圆透镜', '水滴']) +
-        options('rim', ['背景折射', '仅透明质感']);
-      fields = p.shape === 0 ? [['silhouette', '玻璃轮廓 · 文字或图形']] : [];
-      if (!p.rim) fields.push(['source', '折射背景 · 建议用实底图']);
-      else if (p.shape !== 0) fields.push(['source', '放置基准 · 不取色']);
-      list = glassSliders.filter(
-        ([key]) =>
-          !(key === 'size' && p.shape < 2) &&
-          !(p.rim && ['bend', 'frost', 'dispersion', 'shadow'].includes(key)),
-      );
-      note =
-        p.shape === 0
-          ? p.rim
-            ? '质感叠在轮廓层上方，保留原层。'
-            : '只折射指定背景。结果放在轮廓层上方，隐藏原轮廓。'
-          : p.rim
-            ? '透明质感放在基准层上方。'
-            : '玻璃放在指定背景上方，透明部分按白色处理。';
-      break;
-    case shards:
-      head =
-        options('type', ['三角破碎', '方块破碎', '横切片', '取色拖尾', '轮廓扩散']) +
-        options('only', ['完整效果', '仅特效']);
-      fields = [['source', '破碎素材 · 按透明度取形']];
-      list = burstSliders.filter((_, i) =>
-        p.type === 4 ? i >= 7 : p.type === 3 ? [0, 1, 2, 4, 6, 10].includes(i) : i < 7 || i === 10,
-      );
-      note =
-        '新层放在素材上方。' +
-        (p.only ? '只输出特效，保留原层。' : '有选区时仅处理局部并保留原层，无选区时隐藏原层。');
-      break;
-  }
+  const config = layout(mode, p, options, button, render);
+  const { head, extra, list, note } = config;
+  fields = config.fields;
   el('content').innerHTML =
     head +
     '<div class="title">输入图层</div><div class="hint">在 PS 中单选一层，再点对应的「绑定」。</div>' +
@@ -279,19 +156,11 @@ async function apply() {
   el('apply').disabled = true;
   try {
     const p = { ...states[mode] };
-    const optics = mode === glass ? parameters(shapes[p.shape], p) : null;
     status('正在生成…');
     const done = await core.executeAsModal(
       async (ctx) => {
         const inputs = resolve();
-        if (mode === glass) {
-          if (p.shape === 1 && !app.activeDocument.selection?.bounds) throw Error('请先在画布建立局部选区。');
-          await generate(ctx, p.rim ? 'rim' : 'layer', optics.shape, optics.p, inputs);
-        } else if (mode === shards) {
-          if (p.type < 3) p.kind = kinds[p.type];
-          else p.mode = kinds[p.type];
-          await burst(ctx, p, !!p.only, inputs.source);
-        } else await effect(ctx, mode, p, null, inputs);
+        await processEffect(ctx, mode, p, inputs);
         return !ctx.isCancelled;
       },
       { commandName: 'VecForge · ' + titles[mode] },

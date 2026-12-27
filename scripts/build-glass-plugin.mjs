@@ -57,6 +57,18 @@ await build({
   footer: { js: 'await VecForgeEffects.openEffects();' },
 });
 await copyFile('photoshop/Effects.txt', dir + '/Effects.txt');
+await build({
+  entryPoints: ['photoshop/studio.js'],
+  outfile: dir + '/VecForge-Studio.psjs',
+  bundle: true,
+  external: ['photoshop'],
+  platform: 'node',
+  target: 'es2019',
+  format: 'iife',
+  globalName: 'VecForgeStudio',
+  footer: { js: 'await VecForgeStudio.openStudio();' },
+});
+await copyFile('photoshop/Studio.txt', dir + '/Studio.txt');
 const server = await createServer({
   configFile: false,
   optimizeDeps: { noDiscovery: true, include: [] },
@@ -65,6 +77,7 @@ const server = await createServer({
 try {
   const { createZipBlob } = await server.ssrLoadModule('/src/core/zip.ts');
   for (const [kind, contents] of [
+    ['Studio-Offline', ['VecForge-Studio.psjs', 'Studio.txt']],
     ['Effects-Offline', ['VecForge-Effects.psjs', 'Effects.txt']],
     ['Burst-Offline', ['VecForge-Burst.psjs', 'Burst.txt']],
     ['UXP', [...files, 'main.js']],

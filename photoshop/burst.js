@@ -1,3 +1,4 @@
+import { frame } from './preview';
 import { readPixels, writePixels } from './engine';
 import { field } from '../src/glass/optics';
 import { preset, fragments, direction, trails, unit } from '../src/burst/geometry';
@@ -74,7 +75,7 @@ function pixels(src, mask, w, h, box, p, only) {
   return out;
 }
 
-export async function apply(ctx, p, only, source) {
+export async function apply(ctx, p, only, source, preview) {
   const doc = app.activeDocument;
   if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
     throw Error('请使用 RGB 8 位文档。');
@@ -99,23 +100,30 @@ export async function apply(ctx, p, only, source) {
     right: Math.min(doc.width, x + width + margin(u, v)),
     bottom: Math.min(doc.height, y + height + margin(v, u)),
   };
-  const w = area.right - area.left,
-    h = area.bottom - area.top;
+  const { w, h, read, scale } = frame(doc, area, preview);
   if (w * h > 24000000) throw Error('选区含效果边距超过 2400 万像素，请减小选区或距离。');
   const mask = selection
-    ? await readPixels(doc, true, area, undefined, !!source)
+    ? preview
+      ? await read()
+      : await readPixels(doc, true, area, undefined, !!source)
     : new Uint8Array(w * h).fill(255);
-  const src = !source && only && p.mode === 'pulse' ? null : await readPixels(doc, false, area, source?.id);
+  const src = preview
+    ? await read(source)
+    : !source && only && p.mode === 'pulse'
+      ? null
+      : await readPixels(doc, false, area, source?.id);
+  if (preview?.original) return { w, h, pixels: src };
   if (source) {
     for (let i = 0; i < mask.length; i++) mask[i] = Math.round((mask[i] * src[i * 4 + 3]) / 255);
     if (!mask.some(Boolean)) throw Error('破碎范围内没有像素，请检查素材与选区。');
   }
   if (ctx.isCancelled) return;
-  const box = { x: x - area.left, y: y - area.top, w: width, h: height };
+  const box = { x: (x - area.left) * scale, y: (y - area.top) * scale, w: width * scale, h: height * scale };
   const result = pixels(src, mask, w, h, box, p, only);
   if (ctx.isCancelled) return;
   if (source && !result.some((v, i) => i % 4 === 3 && v))
     throw Error('效果超出画布或没有碎片，请调整方向或范围。');
+  if (preview) return { w, h, pixels: result };
   const label = { pulse: '轮廓扩散', shards: '定向破碎', trail: '取色拖尾' }[p.mode];
   await writePixels(
     ctx,

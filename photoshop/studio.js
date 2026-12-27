@@ -1,0 +1,531 @@
+import { defaults, titles, layout, processEffect } from './studio-model';
+import { livePreview, layerIcon } from './preview';
+const { app, core, constants } = require('photoshop');
+const el = (id) => document.getElementById(id);
+const violet = '#c0afff',
+  muted = '#acaabb',
+  raised = '#2b2a36';
+const row = 'display:flex;flex-direction:row;align-items:center;';
+const center = row + 'justify-content:center;';
+const card = 'border-radius:9px;';
+const grow = 'flex:1;min-width:0;';
+const small = 'font-size:11px;color:' + muted + ';';
+const bold = 'font-weight:bold;';
+const box = (content, style = '', id = '') =>
+  `<div style="${style}"${id ? ' id="' + id + '"' : ''}>${content}</div>`;
+const escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const presets = {
+  4: [
+    ['轻弧', { lift: 24, lead: 140, squeeze: 6 }],
+    ['紧贴轮廓', { lift: 58, lead: 110, curve: 80 }],
+    ['向下绕', { lift: -48, lead: 190 }],
+  ],
+  7: [
+    ['清透', { bend: 14, frost: 0, dispersion: 3, shine: 92 }],
+    ['磨砂', { bend: 8, frost: 22, dispersion: 1, shine: 70 }],
+    ['棱彩', { bend: 22, frost: 2, dispersion: 28, shine: 135 }],
+  ],
+  8: [
+    ['轻散', { count: 85, length: 22, turn: 18, spread: 10 }],
+    ['爆裂', { count: 320, length: 72, turn: 95, spread: 68 }],
+    ['逆风', { angle: 165, length: 60, spread: 23 }],
+  ],
+};
+const guides = [
+  '选择需要产生波纹的图像，调整波幅和方向。',
+  '先选原图，再选一张提供明暗变化的置换图。',
+  '选一个透明底的标志或字形，也可以先在 PS 画选区。',
+  '选择一行文字或图案，然后选择变形方式。',
+  '让文字横穿人物的轮廓。立绘需有透明背景，两层不必相邻。',
+  '选择照片或插画，再试试圆点和交叉排线。',
+  '选择透明人物和背景，让边缘光与背景产生互动。',
+  '文字或图形决定外形，背景决定折射内容。也可直接选胶囊等形状。',
+  '选择要打散的素材。想局部破碎，可在运行前用套索圈出范围。',
+];
+function layersOf(layers, path = '', out = []) {
+  for (const layer of Array.from(layers)) {
+    if (layer.kind === constants.LayerKind.GROUP) layersOf(layer.layers, path + layer.name + ' / ', out);
+    else out.push({ layer, path });
+  }
+  return out;
+}
+async function workspace(doc, state) {
+  const dialog = document.createElement('dialog');
+  dialog.style.padding = '0px';
+  dialog.style.backgroundColor = '#17171e';
+  dialog.style.borderRadius = '14px';
+  const layers = layersOf(doc.layers);
+  if (!layers.length) throw Error('请先在文档里添加素材图层。');
+  const icons = new Map();
+  let picking,
+    page = 0,
+    request,
+    events,
+    drawing = 0,
+    closed = false,
+    jobs = Promise.resolve(),
+    preview,
+    drag;
+  let mode = state.mode;
+  const btn = (id, label, fn, style = '') => {
+    events.push([id, fn]);
+    return box(label, 'cursor:pointer;' + style, id);
+  };
+  const chip = (id, label, fn, active = false) =>
+    btn(
+      id,
+      label,
+      fn,
+      center +
+        card +
+        'padding:7px 8px;margin:2px;font-size:12px;flex-grow:1;' +
+        (active
+          ? 'background-color:' + violet + ';color:#20192f;' + bold
+          : 'background-color:' + raised + ';color:#e3e0ef;'),
+    );
+  const group = (items) => box(items.join(''), row + 'flex-wrap:wrap;margin:3px -2px;');
+  const label = (text) => box(text, small + bold + 'margin:14px 0 6px;');
+  const refs = () => state.refs[mode];
+  const params = () => state.params[mode];
+  function settings() {
+    return layout(
+      mode,
+      params(),
+      (key, items) =>
+        group(
+          items.map((v, i) =>
+            chip(
+              key + i,
+              v,
+              () => {
+                params()[key] = i;
+                picking = null;
+                page = 0;
+                draw();
+              },
+              params()[key] === i,
+            ),
+          ),
+        ),
+      chip,
+      draw,
+    );
+  }
+  let fields;
+  function inputs() {
+    const result = {};
+    for (const [key, name] of fields) {
+      const layer = refs()[key];
+      if (!layer) throw Error('请选择' + name);
+      if (key === 'front' && !layer.visible) throw Error('请先在 PS 中显示人物图层。');
+      if (Object.values(result).some((v) => v.id === layer.id)) throw Error('请为两个角色选择不同图层。');
+      result[key] = layer;
+    }
+    return result;
+  }
+  function range([key, name, min, max]) {
+    const v = params()[key];
+    const set = (n) => {
+      const value = Math.round(Math.max(min, Math.min(max, n)));
+      params()[key] = value;
+      el('num' + key).textContent = String(value);
+      el('bar' + key).style.width = ((value - min) / (max - min)) * 100 + '%';
+      preview?.update();
+    };
+    const step = (d) =>
+      btn(
+        (d < 0 ? 'minus' : 'plus') + key,
+        d < 0 ? '−' : '+',
+        () => set(params()[key] + d),
+        center + 'width:23px;height:22px;background-color:' + raised + ';border-radius:6px;',
+      );
+    const track = box(
+      box(
+        box(
+          '',
+          'height:5px;border-radius:3px;background-color:' +
+            violet +
+            ';width:' +
+            ((v - min) / (max - min)) * 100 +
+            '%;',
+          'bar' + key,
+        ),
+        'height:5px;border-radius:3px;background-color:#41404e;width:100%;',
+      ),
+      center + grow + 'height:24px;cursor:pointer;margin:0 9px;',
+      'track' + key,
+    );
+    events.push([
+      'track' + key,
+      (e) => {
+        const rect = el('track' + key).getBoundingClientRect();
+        drag = (x) => set(min + ((max - min) * (x - rect.left)) / rect.width);
+        drag(e.clientX);
+      },
+      'pointerdown',
+    ]);
+    return box(
+      box(box(name, grow + 'font-size:12px;') + box(v, bold + 'color:' + violet + ';', 'num' + key), row) +
+        box(step(-1) + track + step(1), row + 'margin-top:3px;'),
+      'margin-top:11px;',
+    );
+  }
+  function draw() {
+    drag = null;
+    const version = ++drawing;
+    events = [];
+    const { head, extra, list, note, fields: roles } = settings();
+    fields = roles;
+    const missing = fields.find(([key]) => !refs()[key]);
+    if (!picking) picking = missing?.[0];
+    if (fields.length === 2 && refs()[fields[0][0]] && refs()[fields[0][0]].id === refs()[fields[1][0]]?.id) {
+      delete refs()[fields[1][0]];
+      picking = fields[1][0];
+      return draw();
+    }
+    const target = fields.find(([key]) => key === picking);
+    const ready = !missing && !target;
+    const items = layers.slice(page * 6, page * 6 + 6);
+    const nav = [4, 7, 8, 6, 5, 2, 0, 1, 3]
+      .map((i, k) =>
+        btn(
+          'tab' + i,
+          box('0' + (k + 1), 'width:25px;font-size:10px;color:' + (i === mode ? violet : '#888696') + ';') +
+            box(i === 1 ? '贴图置换' : titles[i]),
+          () => {
+            state.message = '';
+            state.mode = mode = i;
+            picking = null;
+            page = 0;
+            state.original = false;
+            el('settings').scrollTop = 0;
+            draw();
+          },
+          row +
+            card +
+            'height:38px;padding:0 9px;margin-bottom:4px;' +
+            (i === mode ? 'background-color:#39314f;color:#e2d9ff;' + bold : 'color:#cfccdb;'),
+        ),
+      )
+      .join('');
+    const slots = fields
+      .map(([key, name], i) => {
+        const layer = refs()[key];
+        return btn(
+          'pick' + key,
+          box('0' + (i + 1) + '   ' + name, small + 'margin-bottom:4px;color:' + violet + ';') +
+            box(
+              layer ? escape(layer.name) + '  ·  #' + layer.id : '点击选择图层',
+              bold + 'overflow:hidden;height:19px;',
+            ),
+          () => {
+            picking = key;
+            page = 0;
+            draw();
+          },
+          card +
+            'margin-top:7px;padding:9px 11px;background-color:#292833;border:1px solid ' +
+            (key === picking ? violet : '#3a3947') +
+            ';',
+        );
+      })
+      .join('');
+    let stage;
+    if (target) {
+      const rows = items
+        .map(({ layer, path }, i) => {
+          const used = fields.some(([key]) => key !== picking && refs()[key]?.id === layer.id);
+          const current = refs()[picking]?.id === layer.id;
+          return btn(
+            'choose' + i,
+            box(
+              `<img id="thumb${i}" style="display:none"/>`,
+              center + card + 'background-color:#17171d;width:38px;height:38px;margin-right:12px;',
+            ) +
+              box(
+                box(escape(layer.name), 'height:19px;overflow:hidden;' + bold) +
+                  box(
+                    escape(path) + (layer.visible ? '' : '已隐藏  ') + '#' + layer.id,
+                    small + 'height:15px;overflow:hidden;',
+                  ),
+                grow,
+              ) +
+              box(used ? '已占用' : current ? '已选择' : '选择  ›', 'color:' + violet + ';margin-left:8px;'),
+            () => {
+              if (used) return;
+              state.message = '';
+              state.original = false;
+              refs()[picking] = layer;
+              picking = null;
+              page = 0;
+              draw();
+            },
+            row +
+              card +
+              'height:47px;padding:0 12px;margin-top:5px;background-color:' +
+              raised +
+              ';' +
+              (used ? 'opacity:0.45;' : ''),
+          );
+        })
+        .join('');
+      stage =
+        box(
+          box('选择' + target[1], bold + grow + 'font-size:15px;') + box(layers.length + ' 个图层', small),
+          row + 'margin-bottom:6px;',
+        ) +
+        rows +
+        box(
+          (page
+            ? chip('prev', '上一页', () => {
+                page--;
+                draw();
+              })
+            : '') +
+            box(page + 1 + ' / ' + Math.max(1, Math.ceil(layers.length / 6)), grow + center + small) +
+            ((page + 1) * 6 < layers.length
+              ? chip('next', '下一页', () => {
+                  page++;
+                  draw();
+                })
+              : '') +
+            (!missing
+              ? chip('back', '返回预览', () => {
+                  picking = null;
+                  draw();
+                })
+              : ''),
+          row + 'margin-top:9px;',
+        );
+    } else {
+      stage =
+        box(
+          box('实时预览', grow + bold) +
+            chip(
+              'compare',
+              state.original ? '查看效果' : '对比原图',
+              () => {
+                state.original = !state.original;
+                draw();
+              },
+              state.original,
+            ),
+          row,
+        ) +
+        box(
+          '<img id="previewImage" style="display:none"/>',
+          center + card + 'height:314px;background-color:#111116;margin:8px 0;',
+        ) +
+        box('正在渲染…', small, 'previewStatus');
+    }
+    const quick = (mode === 8 && params().type === 4) || (mode === 7 && params().rim) ? null : presets[mode];
+    const right =
+      box(
+        box('效果设置', bold + grow + 'font-size:15px;') +
+          btn(
+            'reset',
+            '重置参数',
+            () => {
+              state.params[mode] = defaults(mode);
+              picking = null;
+              draw();
+            },
+            small + 'color:' + violet + ';',
+          ),
+        row,
+      ) +
+      head +
+      slots +
+      (quick
+        ? label('快速预设') +
+          group(
+            quick.map(([title, p], i) =>
+              chip('quick' + i, title, () => {
+                Object.assign(params(), p);
+                draw();
+              }),
+            ),
+          )
+        : '') +
+      label(list.length > 4 ? '精细调整   ·   向下滚动查看更多' : '精细调整') +
+      extra +
+      list.map(range).join('');
+    const top = box(
+      box(
+        'VF',
+        bold +
+          card +
+          center +
+          'background-color:' +
+          violet +
+          ';color:#221c32;height:30px;width:34px;margin-right:10px;',
+      ) +
+        box('VecForge Studio', bold + 'font-size:16px;') +
+        box('离线工作台', small + 'margin-left:10px;') +
+        box(
+          escape(doc.title || doc.name || '') + '   /   ' + doc.width + ' × ' + doc.height,
+          small + grow + 'text-align:right;overflow:hidden;height:17px;margin:0 20px;',
+        ) +
+        btn('close', '关闭  ×', () => dialog.close(), small + 'padding:8px;'),
+      row + 'height:58px;padding:0 17px;background-color:#22212b;',
+    );
+    const body = box(
+      box(label('效果库') + nav, 'width:145px;padding:0 10px;height:494px;background-color:#1d1d26;') +
+        box(
+          box(titles[mode], bold + 'font-size:21px;') +
+            box(guides[mode], small + 'line-height:17px;margin:6px 0 12px;min-height:34px;') +
+            stage,
+          grow + 'height:494px;padding:16px 20px;overflow:auto;',
+        ) +
+        box(
+          right,
+          'width:300px;height:494px;overflow:auto;background-color:#22212b;padding:15px;',
+          'settings',
+        ),
+      row,
+    );
+    const bottom = box(
+      box(
+        box(
+          state.message || (missing ? '下一步 · 选择' + missing[1] : '输出到新图层'),
+          bold + 'color:#d6cafa;',
+        ) + box(note, small + 'margin-top:5px;'),
+        grow,
+      ) +
+        btn(
+          'continue',
+          state.keep ? '✓  生成后继续' : '○  生成后继续',
+          () => {
+            state.keep = !state.keep;
+            draw();
+          },
+          'padding:10px;margin-right:9px;color:' + muted + ';',
+        ) +
+        btn(
+          'apply',
+          '生成新图层   →',
+          () => {
+            if (!ready) return;
+            try {
+              request = { mode, p: { ...params() }, inputs: inputs() };
+              dialog.close();
+            } catch (e) {
+              el('previewStatus').textContent = e.message;
+            }
+          },
+          center +
+            card +
+            bold +
+            'width:146px;height:40px;background-color:' +
+            (ready ? violet : '#474452') +
+            ';color:' +
+            (ready ? '#1f1930' : '#aaa7b4') +
+            ';',
+        ),
+      row + 'height:68px;padding:0 17px;background-color:#262531;',
+    );
+    const scroll = el('settings')?.scrollTop || 0;
+    dialog.innerHTML = box(
+      top + body + bottom,
+      'width:940px;background-color:#17171e;color:#f5f4fc;font-size:13px;',
+    );
+    el('settings').scrollTop = scroll;
+    for (const [id, fn, event] of events) {
+      const element = el(id);
+      element.addEventListener(event || 'click', fn);
+      if (!event) {
+        const opacity = element.style.opacity || '1';
+        element.addEventListener('pointerenter', () => {
+          element.style.opacity = String(Number(opacity) * 0.8);
+        });
+        element.addEventListener('pointerleave', () => {
+          element.style.opacity = opacity;
+        });
+      }
+    }
+    if (preview) jobs = Promise.all([jobs, preview.stop()]).then(() => undefined);
+    preview = null;
+    if (ready) {
+      const original = state.original;
+      preview = livePreview(
+        (id) => (id === 'original' ? { checked: original } : el(id)),
+        (options) => processEffect({}, mode, params(), inputs(), options),
+        [428, 308],
+      );
+      preview.update();
+    } else {
+      jobs = jobs.then(async () => {
+        for (const [i, { layer }] of items.entries()) {
+          if (closed || version !== drawing) return;
+          try {
+            if (!icons.has(layer.id)) icons.set(layer.id, await layerIcon(doc, layer));
+            const icon = icons.get(layer.id);
+            if (closed || version !== drawing || !icon) continue;
+            const img = el('thumb' + i);
+            img.src = icon.url;
+            img.style.width = icon.w + 'px';
+            img.style.height = icon.h + 'px';
+            img.style.display = 'block';
+          } catch {
+            /* A layer without a thumbnail remains selectable by name. */
+          }
+        }
+      });
+    }
+  }
+  document.body.appendChild(dialog);
+  try {
+    dialog.addEventListener('pointermove', (e) => {
+      if (drag) drag(e.clientX);
+    });
+    for (const event of ['pointerup', 'pointercancel', 'pointerleave'])
+      dialog.addEventListener(event, () => {
+        drag = null;
+      });
+    draw();
+    await dialog.showModal();
+    return request;
+  } finally {
+    closed = true;
+    await preview?.stop();
+    await jobs;
+    dialog.parentNode?.removeChild(dialog);
+  }
+}
+export async function openStudio() {
+  const state = {
+    mode: 4,
+    params: titles.map((_, i) => defaults(i)),
+    refs: titles.map(() => ({})),
+    keep: true,
+    original: false,
+  };
+  try {
+    if (!app.documents.length) throw Error('请先打开有图层的 PSD 或图片。');
+    const doc = app.activeDocument;
+    if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
+      throw Error('请使用 RGB、8 位/通道的文档。');
+    do {
+      const job = await workspace(doc, state);
+      if (!job) return;
+      try {
+        const done = await core.executeAsModal(
+          async (ctx) => {
+            if (app.activeDocument.id !== doc.id) throw Error('文档已切换，请重新运行。');
+            await processEffect(ctx, job.mode, job.p, job.inputs);
+            return !ctx.isCancelled;
+          },
+          { commandName: 'VecForge · ' + titles[job.mode] },
+        );
+        if (!state.keep) return;
+        state.message = done ? '已生成「' + titles[job.mode] + '」 · 可继续选择效果' : '已取消生成';
+        state.original = false;
+      } catch (e) {
+        await app.showAlert(e.message || String(e));
+        state.message = '请调整图层或参数后重试。';
+      }
+    } while (true);
+  } catch (e) {
+    await app.showAlert('VecForge · ' + (e.message || String(e)));
+  }
+}

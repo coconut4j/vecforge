@@ -150,30 +150,17 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <ArrowUpRight size={16} className="text-zinc-500"/>
           </button>)}
         </div>
-        <section aria-label="Photoshop 插件与脚本" className="mb-6">
-          <a href={new URL('../../photoshop/dist/VecForge-Glass-UXP.zip',import.meta.url).href} download="VecForge-Studio-UXP.zip"
-            className="mb-4 flex items-center gap-3 rounded-xl border border-teal-400/30 bg-teal-950/40 p-4 hover:border-teal-300">
-            <Layers size={23} className="text-teal-300"/>
+        <section aria-label="Photoshop 离线工作台" className="mb-6">
+          <a href={new URL('../../photoshop/dist/VecForge-Studio-Offline.zip',import.meta.url).href} download="VecForge-Studio-Offline.zip"
+            className="flex items-center gap-3 rounded-xl border border-violet-400/30 bg-violet-950/40 p-4 hover:border-violet-300">
+            <Layers size={23} className="text-violet-300"/>
             <div className="flex-1">
-              <div className="font-semibold">VecForge Studio · Photoshop 常驻面板</div>
-              <div className="text-xs mt-1 text-zinc-300">手动绑定图层 · 立绘绕字、液态玻璃、破碎等 9 种效果</div>
-              <div className="text-xs mt-1 text-zinc-400">PS 25+ · 解压后用 UXP Developer Tool 加载 manifest.json，在「增效工具」中打开并拖到侧栏停靠</div>
+              <div className="font-semibold">VecForge Studio · Photoshop 离线工作台</div>
+              <div className="text-xs mt-1 text-zinc-300">立绘绕字、液态玻璃、破碎等 9 种效果 · 图层缩略图、预设与实时预览</div>
+              <div className="text-xs mt-1 text-zinc-400">PS 25+ · RGB 8 位 · 解压后从「文件 → 脚本 → 浏览」运行 VecForge-Studio.psjs，无需安装</div>
             </div>
-            <span className="text-xs text-teal-300">下载面板 ZIP</span><Download size={18} className="text-teal-300"/>
+            <span className="text-xs text-violet-300">下载离线版 ZIP</span><Download size={18} className="text-violet-300"/>
           </a>
-          <h2 className="mb-3 font-semibold">Photoshop 离线脚本 <span className="text-xs font-normal text-zinc-400 ml-2">处理已有图层与选区 · 下载 ZIP</span></h2>
-          <div className="grid lg:grid-cols-3 gap-3">
-            {[
-              {id:'Effects',name:'立绘与材质',info:'实时预览 · 光影、扭曲、融合、绕字与网点',url:new URL('../../photoshop/dist/VecForge-Effects-Offline.zip',import.meta.url).href},
-              {id:'Burst',name:'轮廓与破碎',info:'局部碎片、取色拖尾与双色轮廓扩散',url:new URL('../../photoshop/dist/VecForge-Burst-Offline.zip',import.meta.url).href},
-              {id:'Glass',name:'液态玻璃',info:'背景折射、磨砂与边缘高光',url:new URL('../../photoshop/dist/VecForge-Glass-Offline.zip',import.meta.url).href},
-            ].map(({id,name,info,url})=><a key={id} href={url} download={`VecForge-${id}-Offline.zip`}
-              className="flex items-center gap-3 rounded-xl border border-zinc-800 p-4 bg-zinc-900 hover:border-sky-400/60">
-              <div className="flex-1"><div className="font-semibold text-sm">{name}</div><div className="text-xs mt-1 text-zinc-400">{info}</div></div>
-              <Download size={18} className="text-sky-300"/>
-            </a>)}
-          </div>
-          <p className="mt-3 text-xs text-zinc-400">PS 25+ · RGB 8 位 · 解压后用「文件 → 脚本 → 浏览」运行 .psjs</p>
           <details className="mt-3 text-sm text-zinc-400">
             <summary className="cursor-pointer hover:text-white">在浏览器中处理已有图片</summary>
             <div className="flex flex-wrap gap-4 mt-3">

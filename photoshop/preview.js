@@ -108,7 +108,7 @@ async function jpeg({ w, h, pixels, front, white }) {
   }
 }
 
-export function livePreview(el, render) {
+export function livePreview(el, render, bounds = [480, 360]) {
   const cache = new Map();
   let timer,
     worker,
@@ -125,7 +125,7 @@ export function livePreview(el, render) {
         if (closed) continue;
         const url = await jpeg(result);
         if (closed) continue;
-        const fit = Math.min(480 / result.w, 360 / result.h);
+        const fit = Math.min(bounds[0] / result.w, bounds[1] / result.h);
         img.style.width = Math.round(result.w * fit) + 'px';
         img.style.height = Math.round(result.h * fit) + 'px';
         img.src = url;
@@ -159,4 +159,15 @@ export function livePreview(el, render) {
     cache.clear();
   }
   return { update, stop };
+}
+
+export async function layerIcon(doc, layer) {
+  const b = layer.boundsNoEffects || layer.bounds;
+  const width = b.right - b.left,
+    height = b.bottom - b.top;
+  if (width <= 0 || height <= 0) return;
+  const scale = Math.min(32 / width, 32 / height, 1);
+  const w = Math.max(1, Math.round(width * scale)),
+    h = Math.max(1, Math.round(height * scale));
+  return { w, h, url: await jpeg({ w, h, pixels: await thumbnail(doc, b, w, h, layer) }) };
 }
