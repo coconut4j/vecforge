@@ -104,7 +104,9 @@ export function pointInView(rect, area, x, y) {
 // Distances in preview/output pixels. Pixel centres keep odd widths aligned.
 function lensField(w, h, cx, cy, a, b, p) {
   const f = new Float32Array(w * h);
-  const r = Math.min(a, b) * (p.shape === 6 ? p.roundness / 100 : 1);
+  const ratio =
+    p.cornerPx == null ? p.roundness / 100 : Math.min(1, (2 * p.cornerPx) / Math.min(p.pxWidth, p.pxHeight));
+  const r = Math.min(a, b) * (p.shape === 6 ? ratio : 1);
   const power = 2 + p.roundness * 0.06;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {

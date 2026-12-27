@@ -1,5 +1,6 @@
+import { dragTransform, paintHandles, handles, maxRadius, radius, zoomView } from './transform';
 import { restoreGlass } from './glass-state';
-import { position, canvas, focusBounds, lensBox, pointInView, surround } from './lens';
+import { position, canvas, focusBounds, lensBox, surround } from './lens';
 import { glassSliders, defaults, titles, layout, processEffect } from './studio-model';
 import { livePreview, layerIcon, frame } from './preview';
 const { app, core, constants } = require('photoshop');
@@ -177,6 +178,33 @@ async function workspace(doc, state) {
     request = { transition: true };
     dialog.close();
   }
+  function syncGeometry(skip) {
+    const p = params(),
+      b = lensBox(p);
+    const values = { pxWidth: p.pxWidth, pxHeight: p.pxHeight, posX: b.left, posY: b.top };
+    if (p.shape === 6) values.cornerPx = radius(p);
+    for (const [id, value] of Object.entries(values)) {
+      if (id !== skip) el(id).value = String(value);
+    }
+    if (!state.original) paintHandles(el, p);
+  }
+  function zoomAt(factor, e) {
+    if (drag) return;
+    const img = el('previewImage');
+    if (!img.style.width) return;
+    const r = img.getBoundingClientRect();
+    const p = params();
+    p.view = zoomView(
+      doc,
+      p.view,
+      r,
+      e?.clientX ?? r.left + r.width / 2,
+      e?.clientY ?? r.top + r.height / 2,
+      factor,
+    );
+    p.viewMode = 'custom';
+    preview.update(true);
+  }
   function settings() {
     if (selecting()) {
       const empty = () => '';
@@ -234,6 +262,7 @@ async function workspace(doc, state) {
                   () => {
                     p.shape = i === 3 ? 0 : i + 5;
                     p.roundness = i === 0 ? 0 : 45;
+                    if (p.shape === 6 && p.cornerPx == null) p.cornerPx = radius(p);
 
                     state.original = false;
                     picking = null;
@@ -245,36 +274,61 @@ async function workspace(doc, state) {
           )
         : '';
     if (isLens()) {
+      const b = lensBox(p);
       const dimensions = [
-        ['pxWidth', '宽'],
-        ['pxHeight', '高'],
-      ].map(([key, name]) => {
-        events.push([
-          key,
-          (e) => {
-            p[key] = Number(e.target.value);
-            if (p.pxWidth > 0 && p.pxHeight > 0 && p.pxWidth <= doc.width && p.pxHeight <= doc.height) {
-              position(p, doc);
-              const b = lensBox(p);
-              if (
-                b.left < p.view.left ||
-                b.right > p.view.right ||
-                b.top < p.view.top ||
-                b.bottom > p.view.bottom
-              ) {
-                p.view = surround(doc, b, 0.35);
-              }
-            }
-            preview?.update();
-          },
-          'input',
-        ]);
+        ['pxWidth', '宽', p.pxWidth],
+        ['pxHeight', '高', p.pxHeight],
+        ['posX', 'X', b.left],
+        ['posY', 'Y', b.top],
+        ...(p.shape === 6 ? [['cornerPx', '圆角', radius(p)]] : []),
+      ].map(([key, name, value]) => {
+        function edit(e) {
+          const v = Number(e.target.value);
+          if (e.target.value === '' || !Number.isFinite(v)) return;
+          const n = Math.round(v);
+          if (key === 'posX' || key === 'posY') {
+            position(
+              p,
+              doc,
+              key === 'posX' ? n + p.pxWidth / 2 : p.cx,
+              key === 'posY' ? n + p.pxHeight / 2 : p.cy,
+            );
+          } else if (key === 'cornerPx') {
+            p.cornerPx = Math.max(0, Math.min(n, maxRadius(p)));
+          } else {
+            p[key] = Math.max(1, Math.min(key === 'pxWidth' ? doc.width : doc.height, n));
+            position(p, doc);
+          }
+          const box = lensBox(p);
+          if (
+            box.left < p.view.left ||
+            box.right > p.view.right ||
+            box.top < p.view.top ||
+            box.bottom > p.view.bottom
+          ) {
+            p.view = surround(doc, box, 0.35);
+            p.viewMode = 'custom';
+          }
+          syncGeometry(key);
+          preview.update(true);
+        }
+        events.push(
+          [key, edit, 'input'],
+          [
+            key,
+            () => {
+              if (p.shape === 6) p.cornerPx = radius(p);
+              syncGeometry();
+            },
+            'blur',
+          ],
+        );
         return box(
           box(name + ' / px', small) +
             '<input type="text" id="' +
             key +
             '" value="' +
-            p[key] +
+            value +
             '" style="width:116px;height:30px;background-color:#33313f;border:1px solid #524d65;border-radius:6px;color:#fafaff;padding:4px 8px;"/>',
           grow,
         );
@@ -283,10 +337,13 @@ async function workspace(doc, state) {
         fields: [],
         head:
           shapes +
-          box(dimensions.join(''), row + 'margin-top:8px;') +
-          (p.shape === 7
-            ? ''
-            : range(['roundness', p.shape === 5 ? '弧度 · 椭圆 → 方圆' : '圆角 %', 0, 100])),
+          box(dimensions.slice(0, 2).join(''), row + 'margin-top:8px;') +
+          box(dimensions.slice(2, 4).join(''), row + 'margin-top:6px;') +
+          (p.shape === 6
+            ? box(dimensions[4] + box('拖动绿色圆点', small + grow), row + 'margin-top:6px;')
+            : p.shape === 5
+              ? range(['roundness', '弧度 · 椭圆 → 方圆', 0, 100])
+              : ''),
         extra: '',
         list: glassSliders.slice(1),
         note: state.existing
@@ -563,30 +620,75 @@ async function workspace(doc, state) {
           row,
         ) +
         box(
-          '<img id="previewImage" style="display:none;cursor:move"/>',
-          center + card + 'height:314px;background-color:#111116;margin:8px 0;',
+          box(
+            '<img id="previewImage" draggable="false" style="display:none;cursor:move"/>' +
+              (isLens() && !state.original && !state.hideHandles ? handles(params()) : ''),
+            'position:relative;flex-shrink:0;',
+            'imageFrame',
+          ),
+          center + card + 'height:314px;background-color:#111116;margin:8px 0;overflow:hidden;',
         ) +
-        box('正在渲染…', small, 'previewStatus');
-      if (isLens() && !state.original) {
+        box(
+          box('正在渲染…', small + grow, 'previewStatus') +
+            (isLens() && !state.original
+              ? btn(
+                  'hideHandles',
+                  state.hideHandles ? '显示边框' : '隐藏边框',
+                  () => {
+                    state.hideHandles = !state.hideHandles;
+                    draw();
+                  },
+                  small + 'padding:4px 10px;',
+                )
+              : '') +
+            (isLens()
+              ? btn(
+                  'zoomOut',
+                  '−',
+                  () => zoomAt(1.25),
+                  center + 'width:32px;height:22px;background-color:#343041;',
+                ) +
+                btn(
+                  'zoomIn',
+                  '+',
+                  () => zoomAt(0.8),
+                  center + 'width:32px;height:22px;background-color:#343041;margin-left:4px;',
+                )
+              : ''),
+          row,
+        );
+      if (isLens()) {
         events.push([
-          'previewImage',
+          'imageFrame',
           (e) => {
-            const r = el('previewImage').getBoundingClientRect();
-            const p = params();
-            const [x, y] = pointInView(r, p.view, e.clientX, e.clientY);
-            const inside = Math.abs(x - p.cx) <= p.pxWidth / 2 && Math.abs(y - p.cy) <= p.pxHeight / 2;
-            const dx = inside ? p.cx - x : 0,
-              dy = inside ? p.cy - y : 0;
-            drag = (a, b) => {
-              const [x, y] = pointInView(r, p.view, a, b);
-              position(p, doc, x + dx, y + dy);
-              preview.update();
-            };
-            drag(e.clientX, e.clientY);
+            if (!e.deltaY) return;
             e.preventDefault?.();
+            zoomAt(e.deltaY > 0 ? 1.2 : 1 / 1.2, e);
           },
-          'pointerdown',
+          'wheel',
         ]);
+        if (!state.original) {
+          const start = (dir) => (e) => {
+            e.preventDefault?.();
+            const rect = el('previewImage').getBoundingClientRect();
+            const transform = dragTransform(params(), doc, rect, dir, e);
+            drag = (a, b, shift) => {
+              transform(a, b, shift);
+              syncGeometry();
+              preview.update(true);
+            };
+            if (!dir) drag(e.clientX, e.clientY);
+          };
+          events.push(['previewImage', start(''), 'pointerdown']);
+          if (!state.hideHandles)
+            for (const d of ['n', 'e', 's', 'w']) {
+              events.push(['edge' + d, start(d), 'pointerdown'], ['grip' + d, start(d), 'pointerdown']);
+            }
+          if (!state.hideHandles)
+            for (const d of ['nw', 'ne', 'sw', 'se', ...(params().shape === 6 ? ['radius'] : [])]) {
+              events.push(['grip' + d, start(d), 'pointerdown']);
+            }
+        }
       }
     }
     const gesture = mode === 8 && params().type === 4 ? ['gap', '上下拖动改变轮廓间距'] : gestures[mode];
@@ -727,7 +829,7 @@ async function workspace(doc, state) {
                   ? '从列表选择一个单独取样的图层。'
                   : '新建时取样所有可见图层。选中已有玻璃，可重新计算折射和光影。'
                 : isLens()
-                  ? '拖动玻璃或点按定位。棋盘格表示透明区域。切换全图或特写后也可拖动。'
+                  ? '拖内部移动，拖边框调整大小，Shift 拖角等比缩放。滚轮或 ± 缩放预览。'
                   : ready && gesture
                     ? gesture[1] + '。' + guides[mode]
                     : guides[mode],
@@ -854,6 +956,15 @@ async function workspace(doc, state) {
         (id) => (id === 'original' ? { checked: original } : el(id)),
         (options) => processEffect({}, mode, params(), inputs(), options),
         state.editing ? [590, 308] : [428, 308],
+        isLens()
+          ? () => {
+              const frame = el('imageFrame'),
+                img = el('previewImage');
+              frame.style.width = img.style.width;
+              frame.style.height = img.style.height;
+              if (!state.original) paintHandles(el, params());
+            }
+          : undefined,
       );
       preview.update();
     } else {
@@ -903,10 +1014,11 @@ async function workspace(doc, state) {
   document.body.appendChild(dialog);
   try {
     dialog.addEventListener('pointermove', (e) => {
-      if (drag) drag(e.clientX, e.clientY);
+      if (drag) drag(e.clientX, e.clientY, e.shiftKey);
     });
     for (const event of ['pointerup', 'pointercancel', 'pointerleave'])
       dialog.addEventListener(event, () => {
+        if (drag && isLens()) preview?.update();
         drag = null;
       });
     draw();

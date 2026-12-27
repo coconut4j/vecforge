@@ -22,16 +22,18 @@ export function glassName(layer, p) {
     dx: Math.round(p.cx - p.pxWidth / 2 - b.left),
     dy: Math.round(p.cy - p.pxHeight / 2 - b.top),
   };
-  const encoded = fields.map(([key]) => recipe[key].toString(36)).join('.');
+  const schema = p.shape === 6 && p.cornerPx != null ? [...fields, ['cornerPx', 0, 150000]] : fields;
+  const encoded = schema.map(([key]) => recipe[key].toString(36)).join('.');
   return 'VecForge · 液态玻璃 ' + p.pxWidth + ' × ' + p.pxHeight + ' [VF1:' + encoded + ']';
 }
 export function restoreGlass(layer) {
   const match = layer?.name?.match(/\[VF1:([a-z0-9.\-]+)\]$/);
   if (!match) return null;
   const values = match[1].split('.');
-  if (values.length !== fields.length) return null;
+  const schema = values.length === fields.length + 1 ? [...fields, ['cornerPx', 0, 150000]] : fields;
+  if (values.length !== schema.length) return null;
   const p = {};
-  for (const [i, [key, min, max]] of fields.entries()) {
+  for (const [i, [key, min, max]] of schema.entries()) {
     const n = parseInt(values[i], 36);
     if (!Number.isInteger(n) || n.toString(36) !== values[i] || n < min || n > max) return null;
     p[key] = n;

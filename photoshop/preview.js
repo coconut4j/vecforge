@@ -66,11 +66,13 @@ async function thumbnail(doc, area, w, h, layer) {
 export function frame(doc, area, preview) {
   const width = area.right - area.left,
     height = area.bottom - area.top;
-  const scale = preview ? Math.min(1, 480 / width, 360 / height) : 1;
+  const scale = preview
+    ? Math.min(1, (preview.maxWidth || 480) / width, (preview.maxHeight || 360) / height)
+    : 1;
   const w = Math.max(1, Math.round(width * scale)),
     h = Math.max(1, Math.round(height * scale));
   const read = async (layer) => {
-    const key = [area.left, area.top, width, height, layer?.id ?? 'mask'].join(',');
+    const key = [area.left, area.top, width, height, w, h, layer?.id ?? 'mask'].join(',');
     if (!preview.cache.has(key)) {
       const data = await thumbnail(doc, area, w, h, layer);
       if (preview.cache.size >= 6) preview.cache.delete(preview.cache.keys().next().value);
@@ -108,7 +110,7 @@ async function jpeg({ w, h, pixels, front, white }) {
   }
 }
 
-export function livePreview(el, render, bounds = [480, 360]) {
+export function livePreview(el, render, bounds = [480, 360], afterFrame) {
   const cache = new Map();
   let timer,
     worker,
@@ -121,7 +123,12 @@ export function livePreview(el, render, bounds = [480, 360]) {
       pending = false;
 
       try {
-        const result = await render({ cache, original: el('original').checked });
+        const detail = afterFrame && !draft;
+        const result = await render({
+          cache,
+          original: el('original').checked,
+          ...(detail ? { maxWidth: 1180, maxHeight: 616 } : {}),
+        });
         if (closed) continue;
         const url = await jpeg(result);
         if (closed) continue;
@@ -130,6 +137,7 @@ export function livePreview(el, render, bounds = [480, 360]) {
         img.style.height = Math.round(result.h * fit) + 'px';
         img.src = url;
         img.style.display = 'block';
+        afterFrame?.();
         status.textContent =
           result.message ||
           (el('original').checked ? '原图' : '效果') + ' · ' + result.w + ' × ' + result.h + ' 预览';
@@ -141,21 +149,32 @@ export function livePreview(el, render, bounds = [480, 360]) {
       }
     }
   }
-  function update() {
+  let draft = false,
+    settle;
+  function update(moving = false) {
     if (closed) return;
+    draft = !!afterFrame && moving === true;
+    if (afterFrame) {
+      clearTimeout(settle);
+      if (draft) settle = setTimeout(() => update(), 190);
+    }
     if (timer != null) return;
-    timer = setTimeout(() => {
-      timer = null;
-      pending = true;
-      if (!worker)
-        worker = run().finally(() => {
-          worker = null;
-        });
-    }, 70);
+    timer = setTimeout(
+      () => {
+        timer = null;
+        pending = true;
+        if (!worker)
+          worker = run().finally(() => {
+            worker = null;
+          });
+      },
+      draft ? 30 : 70,
+    );
   }
   async function stop() {
     closed = true;
     clearTimeout(timer);
+    clearTimeout(settle);
     await worker;
     cache.clear();
   }

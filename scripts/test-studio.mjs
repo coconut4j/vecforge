@@ -189,6 +189,9 @@ function createElement() {
         }
         await preview();
         if (updating()) {
+          assert.ok(elements.cornerPx, 'saved rounded rectangle');
+          elements.cornerPx.blur();
+          assert.equal(elements.cornerPx.value, '13');
           if (scenario === 'cancel') {
             click('close');
             return;
@@ -206,10 +209,57 @@ function createElement() {
           this.pointermove({ clientX: 71, clientY: 32 });
           this.pointerup();
         } else if (scenario === 'visible') {
+          click('preset1');
+          await preview();
           elements.pxWidth.input({ target: { value: '80' } });
           elements.pxHeight.input({ target: { value: '40' } });
           elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 240, height: 180 });
+          click('hideHandles');
+          assert.ok(!elements.gripnw);
+          click('hideHandles');
+          await preview();
+          elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 240, height: 180 });
+          const geometry = () =>
+            ['posX', 'posY', 'pxWidth', 'pxHeight'].map((k) => Number(elements[k].value));
+          const drag = (id, dx, dy, shiftKey = false) => {
+            elements[id].pointerdown({ clientX: 100, clientY: 90 });
+            this.pointermove({ clientX: 100 + dx, clientY: 90 + dy, shiftKey });
+            this.pointerup();
+          };
+          for (const [id, dx, dy, expected] of [
+            ['gripnw', -10, -5, [70, 65, 90, 45]],
+            ['gripne', 10, -5, [80, 65, 90, 45]],
+            ['gripse', 10, 5, [80, 70, 90, 45]],
+            ['gripsw', -10, 5, [70, 70, 90, 45]],
+            ['edgew', -10, 3, [70, 70, 90, 40]],
+            ['gripn', 10, -5, [80, 65, 80, 45]],
+            ['grips', 10, 5, [80, 70, 80, 45]],
+            ['edgee', 10, 3, [80, 70, 90, 40]],
+          ]) {
+            drag(id, dx, dy);
+            assert.deepEqual(geometry(), expected, id);
+            drag(id, -dx, -dy);
+            assert.deepEqual(geometry(), [80, 70, 80, 40]);
+          }
+          drag('gripse', 25, 0, true);
+          assert.deepEqual(geometry(), [80, 70, 100, 50]);
+          drag('gripse', -20, -10);
+          drag('gripradius', 20, 0);
+          assert.equal(elements.cornerPx.value, '20');
+          elements.cornerPx.input({ target: { value: '13' } });
+          elements.posX.input({ target: { value: '20' } });
+          elements.posY.input({ target: { value: '30' } });
+          elements.posY.blur();
+          assert.deepEqual(geometry(), [20, 30, 80, 40]);
+          elements.imageFrame.wheel({ clientX: 60, clientY: 50, deltaY: -100 });
           elements.previewImage.pointerdown({ clientX: 60, clientY: 50 });
+          this.pointermove({ clientX: 72, clientY: 50 });
+          this.pointerup();
+          assert.deepEqual(geometry(), [30, 30, 80, 40]);
+          elements.previewImage.pointerdown({ clientX: 72, clientY: 50 });
+          this.pointermove({ clientX: 60, clientY: 50 });
+          this.pointerup();
+          assert.deepEqual(geometry(), [20, 30, 80, 40]);
           click('zoom');
           await preview();
         } else if (scenario === 'current') {
@@ -322,5 +372,5 @@ assert.deepEqual(writes, [
   ['VecForge · 液态玻璃 90 × 32', 3, 'above'],
 ]);
 console.log(
-  'Offline Studio: 24k offset layer, alpha, zoomed drag, 213 layers, current layer, role swap, drag, independent previews and save placement for all nine effects passed',
+  'Offline Studio: resize, Shift, radius, wheel zoom, 24k offset layer, alpha, zoomed drag, 213 layers, current layer, role swap, drag, independent previews and save placement for all nine effects passed',
 );
