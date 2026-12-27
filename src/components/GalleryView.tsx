@@ -154,7 +154,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           <h2 className="mb-3 font-semibold">Photoshop 离线脚本 <span className="text-xs font-normal text-zinc-400 ml-2">处理已有图层与选区 · 下载 ZIP</span></h2>
           <div className="grid lg:grid-cols-3 gap-3">
             {[
-              {id:'Effects',name:'立绘与材质',info:'人物光影、背景扭曲、边缘融合、绕字与网点',url:new URL('../../photoshop/dist/VecForge-Effects-Offline.zip',import.meta.url).href},
+              {id:'Effects',name:'立绘与材质',info:'实时预览 · 光影、扭曲、融合、绕字与网点',url:new URL('../../photoshop/dist/VecForge-Effects-Offline.zip',import.meta.url).href},
               {id:'Burst',name:'轮廓与破碎',info:'局部碎片、取色拖尾与双色轮廓扩散',url:new URL('../../photoshop/dist/VecForge-Burst-Offline.zip',import.meta.url).href},
               {id:'Glass',name:'液态玻璃',info:'背景折射、磨砂与边缘高光',url:new URL('../../photoshop/dist/VecForge-Glass-Offline.zip',import.meta.url).href},
             ].map(({id,name,info,url})=><a key={id} href={url} download={`VecForge-${id}-Offline.zip`}

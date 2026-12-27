@@ -1,3 +1,4 @@
+import { frame, livePreview } from './preview';
 import { interact, interactionDefaults, passes, tints } from './interaction';
 import { screenPixels, screenDefaults } from './screen';
 import { pair, wrapStrip, wrapDefaults } from './wrap';
@@ -6,7 +7,7 @@ import { readPixels, writePixels } from './engine';
 const { app, core, constants } = require('photoshop');
 const names = ['水波置换', 'MAP 图层置换', '液态金属', '动态文字', '立绘绕字', '线描与网点', '人物与背景'];
 
-async function composite(ctx, doc, p) {
+async function composite(ctx, doc, p, preview) {
   const { front, source } = pair(doc);
   if (!source.visible) throw Error('请显示下层背景。');
   const selection = doc.selection?.bounds;
@@ -33,10 +34,26 @@ async function composite(ctx, doc, p) {
     area.right = Math.min(area.right, Math.ceil(bounds[0].right) + margin);
     area.bottom = Math.min(area.bottom, Math.ceil(bounds[0].bottom) + margin);
   }
-  const w = area.right - area.left,
-    h = area.bottom - area.top;
+  const { w, h, scale, read } = frame(doc, area, preview);
   if (w <= 0 || h <= 0 || w * h > 24000000)
     throw Error('处理区域需在画布内，含边距不超过 2400 万像素。请缩小选区。');
+  if (preview) {
+    const bg = await read(source),
+      fg = await read(front);
+    if (preview.original) return { w, h, pixels: bg, front: fg };
+    const pixels = interact(bg, fg, w, h, { ...p, reachPx: Math.max(1, p.reachPx * scale) });
+    if (selection) {
+      const mask = await read();
+      for (let i = 0; i < w * h; i++) {
+        const a = mask[i] / 255,
+          k = 4 * i,
+          alpha = fg[k + 3] / 255;
+        for (let c = 0; c < 3; c++)
+          pixels[k + c] = a * pixels[k + c] + (1 - a) * (fg[k + c] * alpha + bg[k + c] * (1 - alpha));
+      }
+    }
+    return { w, h, pixels };
+  }
   const bg = await readPixels(doc, false, area, source.id);
   const fg = await readPixels(doc, false, area, front.id);
   const mask = selection ? await readPixels(doc, true, area, undefined, true) : null;
@@ -61,13 +78,13 @@ async function composite(ctx, doc, p) {
   });
 }
 
-async function apply(ctx, mode, p) {
+async function apply(ctx, mode, p, preview) {
   const doc = app.activeDocument,
     layers = mode === 4 ? pair(doc) : null,
     layer = layers?.source ?? doc.activeLayers[0];
   if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
     throw Error('请使用 RGB 8 位文档。');
-  if (mode === 6) return composite(ctx, doc, p);
+  if (mode === 6) return composite(ctx, doc, p, preview);
   if (!layer) throw Error('请选择原图层。');
   const selection = doc.selection?.bounds;
   const b = selection || layer.boundsNoEffects || layer.bounds;
@@ -92,17 +109,20 @@ async function apply(ctx, mode, p) {
     top: Math.max(0, y - (layers && p.lift < 0 ? 0 : extra)),
     bottom: Math.min(doc.height, y + height + (layers && p.lift >= 0 ? 0 : extra)),
   };
-  const w = area.right - area.left,
-    h = area.bottom - area.top;
+  const { w, h, scale, read } = frame(doc, area, preview);
   if (w * h > 24000000) throw Error('含边距超过 2400 万像素，请缩小选区。');
   let map;
   if (mode === 1) {
     const target = Array.from(doc.layers).find((l) => l.name === 'MAP' && l.id !== layer.id);
     if (!target) throw Error('请在顶层放一张名为 MAP 的置换图，选中原图层再运行。');
-    map = await readPixels(doc, false, area, target.id);
+    map = preview ? await read(target) : await readPixels(doc, false, area, target.id);
   }
-  const src = await readPixels(doc, false, area, layer.id);
-  const mask = selection ? await readPixels(doc, true, area, undefined, true) : undefined;
+  const src = preview ? await read(layer) : await readPixels(doc, false, area, layer.id);
+  const mask = selection
+    ? preview
+      ? await read()
+      : await readPixels(doc, true, area, undefined, true)
+    : undefined;
   const alpha = mode === 2 ? new Uint8Array(w * h) : null;
   let inside = false,
     outside = false;
@@ -115,16 +135,30 @@ async function apply(ctx, mode, p) {
   }
   if (!inside) throw Error('没有找到不透明内容，请检查选区和图层。');
   if (alpha && !outside) throw Error('金属效果需要透明轮廓或局部选区。');
+  if (preview?.original) return { w, h, pixels: src, front: layers ? await read(layers.front) : undefined };
   if (ctx.isCancelled) return;
   if (mode === 5) {
-    const result = screenPixels(src, w, h, area.left, area.top, p);
+    const result = screenPixels(src, w, h, area.left * scale, area.top * scale, {
+      ...p,
+      pitch: Math.max(1, p.pitch * scale),
+    });
+    if (preview) return { w, h, pixels: result, white: p.paper !== 1 };
     if (!result.some((v, i) => i % 4 === 3 && v)) throw Error('没有生成可见纹理，请切换黑线或白线。');
     if (!ctx.isCancelled) await writePixels(ctx, doc, area, result, 'VecForge · ' + names[mode]);
     return;
   }
+  const box = {
+    x: Math.round((x - area.left) * scale),
+    y: Math.min(h - 1, Math.round((y - area.top) * scale)),
+    w: Math.max(1, Math.round(width * scale)),
+    h: Math.max(1, Math.round(height * scale)),
+  };
   if (layers) {
-    const silhouette = await readPixels(doc, false, area, layers.front.id);
-    const result = wrapStrip(src, silhouette, w, h, y - area.top, height, p);
+    const silhouette = preview
+      ? await read(layers.front)
+      : await readPixels(doc, false, area, layers.front.id);
+    const result = wrapStrip(src, silhouette, w, h, box.y, Math.min(box.h, h - box.y), p);
+    if (preview) return { w, h, pixels: result, front: silhouette };
     if (ctx.isCancelled) return;
     if (!result.some((value, index) => index % 4 === 3 && value))
       throw Error('变形结果超出画布，请减小弧高或移动素材。');
@@ -134,14 +168,13 @@ async function apply(ctx, mode, p) {
     });
     return;
   }
-  const out = alpha
-    ? chrome(alpha, w, h, p)
-    : deform(src, w, h, p, mode === 3, map, { x: x - area.left, y: y - area.top, w: width, h: height });
+  const out = alpha ? chrome(alpha, w, h, p) : deform(src, w, h, p, mode === 3, map, box);
+  if (preview) return { w, h, pixels: out };
   if (!ctx.isCancelled) await writePixels(ctx, doc, area, out, 'VecForge · ' + names[mode]);
 }
 
 export async function openEffects() {
-  let dialog;
+  let dialog, preview;
   try {
     if (!app.documents.length) throw Error('请先打开文档。');
     dialog = document.createElement('dialog');
@@ -188,6 +221,7 @@ export async function openEffects() {
         .join('');
     dialog.innerHTML =
       '<sp-heading size="S">VecForge · 变形与材质</sp-heading>' +
+      '<div style="display:flex;flex-direction:row"><div style="width:420px">' +
       group('mode', [names[6], names[4], names[5], ...names.slice(0, 4)]) +
       '<div style="height:300px;width:410px;overflow:auto">' +
       '<div id="interactionPanel"><sp-body>上层透明人物，下层背景。选中背景或同时选中相邻两层。综合模式叠加三种效果。</sp-body>' +
@@ -214,6 +248,7 @@ export async function openEffects() {
       '<sp-body>文字样式</sp-body>' +
       group('style', styles) +
       '</div></div>' +
+      '</div><div style="width:490px;margin-left:12px"><div style="height:370px;display:flex;align-items:center;justify-content:center;background-color:#222"><img id="previewImage" style="display:none"/></div><sp-body id="previewStatus">正在读取缩略图…</sp-body><sp-checkbox id="original">对比原图</sp-checkbox><sp-body>缩略图仅供参考，生成时使用原始分辨率。</sp-body></div></div>' +
       '<footer><sp-button id="cancel">取消</sp-button><sp-button id="apply" variant="cta">生成新图层</sp-button></footer>';
     document.body.appendChild(dialog);
     const el = (id) => document.getElementById(id);
@@ -226,6 +261,7 @@ export async function openEffects() {
     recipes.forEach(([, settings], i) => {
       el('recipe' + i).addEventListener?.('click', () => {
         for (const [key, value] of Object.entries(settings)) el(key).value = value;
+        preview.update();
       });
     });
     el('mode').addEventListener?.('change', () => {
@@ -237,7 +273,7 @@ export async function openEffects() {
     });
     let request;
     el('cancel').addEventListener('click', () => dialog.close());
-    el('apply').addEventListener('click', () => {
+    function parameters() {
       const p = {
         ...initial,
         ...wrapDefaults,
@@ -254,10 +290,32 @@ export async function openEffects() {
         const v = Number(el(key).value);
         if (Number.isFinite(v)) p[key] = Math.round(Math.min(max, Math.max(min, v)));
       }
-      request = { mode: choice('mode'), p };
+      return { mode: choice('mode'), p };
+    }
+    preview = livePreview(el, async (state) => {
+      const { mode, p } = parameters();
+      return apply({}, mode, p, state);
+    });
+    for (const id of [
+      'original',
+      'mode',
+      'pass',
+      'tint',
+      'pattern',
+      'paper',
+      'style',
+      'finish',
+      ...[...interaction, ...screens, ...controls, ...sliders].map(([key]) => key),
+    ]) {
+      for (const event of ['input', 'change']) el(id).addEventListener?.(event, preview.update);
+    }
+    el('apply').addEventListener('click', () => {
+      request = parameters();
       dialog.close();
     });
+    preview.update();
     await dialog.showModal();
+    await preview.stop();
     if (request)
       await core.executeAsModal((ctx) => apply(ctx, request.mode, request.p), {
         commandName: 'VecForge Effects',
@@ -265,6 +323,7 @@ export async function openEffects() {
   } catch (e) {
     await app.showAlert('VecForge Effects · ' + (e.message || String(e)));
   } finally {
+    await preview?.stop();
     if (dialog?.parentNode) dialog.parentNode.removeChild(dialog);
   }
 }

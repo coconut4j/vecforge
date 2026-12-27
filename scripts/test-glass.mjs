@@ -278,6 +278,8 @@ async function runFX(index, action = 'apply', style = 0) {
   const before = alerts.length;
   await vm.runInNewContext('(async()=>{\n' + effects + '\n})()', {
     require: () => ps,
+    setTimeout,
+    clearTimeout,
     document: {
       body,
       createElement: () => dialog,
@@ -425,3 +427,103 @@ await runFX(6);
 assert.ok(source.visible && front.visible && written.left > 39000);
 assert.deepEqual(pixel(warp, 99), pixel(base, 99));
 console.log('Portrait interaction: cropped large background and original visibility passed');
+
+// Drive the real PSJS dialog with cached, offset pyramid samples and slider input.
+const previewElements = {};
+let currentMode = 6;
+const frameLog = [];
+const events = [];
+const fullBounds = { left: 0, top: 0, right: 1600, bottom: 900 };
+source.boundsNoEffects = fullBounds;
+front.boundsNoEffects = { left: 600, top: 100, right: 1000, bottom: 800 };
+front.name = 'MAP';
+const mockElement = (id) =>
+  (previewElements[id] ??= {
+    style: {},
+    checked: false,
+    listeners: {},
+    addEventListener(event, fn) {
+      (this.listeners[event] ??= []).push(fn);
+    },
+    fire(event) {
+      for (const fn of this.listeners[event] || []) fn();
+    },
+    querySelectorAll() {
+      return [{ checked: true, getAttribute: () => String(id === 'mode' ? currentMode : 0) }];
+    },
+  });
+ps.imaging.getPixels = ({ layerID, targetSize, sourceBounds: b }) => {
+  if (!targetSize) b = layerID === front.id ? front.boundsNoEffects : fullBounds;
+  const { width, height } = targetSize ?? { width: b.right - b.left, height: b.bottom - b.top };
+  if (targetSize) assert.ok(width <= 480 && height <= 360);
+  events.push(targetSize ? 'thumb' : 'full');
+  const bytes = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    bytes[i * 4] = layerID === front.id ? 230 : 70;
+    bytes[i * 4 + 3] = 255;
+  }
+  if (!targetSize) return image(width, height, 4, bytes, b.left, b.top);
+  const sample = image(width, height, 4, bytes, b.left / 2, b.top / 2);
+  sample.level = 1;
+  sample.sourceBounds.right = b.right / 2;
+  sample.sourceBounds.bottom = b.bottom / 2;
+  return sample;
+};
+ps.imaging.createImageDataFromBuffer = (bytes, opts) => ({ ...opts, bytes, dispose() {} });
+ps.imaging.encodeImageData = ({ imageData, base64 }) => {
+  assert.ok(base64 && imageData.components === 3);
+  frameLog.push(imageData);
+  return String(frameLog.length);
+};
+ps.imaging.putPixels = ({ imageData }) => {
+  events.push('write');
+  assert.equal(imageData.width, 1600);
+};
+const waitFrame = async () => {
+  const n = frameLog.length;
+  for (let i = 0; i < 120 && n === frameLog.length; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(frameLog.length > n, mockElement('previewStatus').textContent);
+  return frameLog.at(-1);
+};
+const simulate = async (confirm) => {
+  for (const key of Object.keys(previewElements)) delete previewElements[key];
+  events.length = 0;
+  currentMode = 6;
+  dialog.showModal = async () => {
+    const first = await waitFrame();
+    assert.equal(first.width, 480);
+    for (let i = 0; i < 20; i++) {
+      mockElement('drift').value = i;
+      mockElement('drift').fire('input');
+    }
+    await waitFrame();
+    mockElement('original').checked = true;
+    mockElement('original').fire('change');
+    const original = await waitFrame();
+    assert.equal(original.bytes[3 * (135 * 480 + 240)], 230);
+    assert.equal(original.bytes[3 * (135 * 480 + 100)], 70);
+    assert.deepEqual(events, ['thumb', 'thumb']);
+    if (!confirm) {
+      mockElement('original').checked = false;
+      for (currentMode = 0; currentMode < 6; currentMode++) {
+        mockElement('mode').fire('change');
+        await waitFrame();
+      }
+    }
+    mockElement(confirm ? 'apply' : 'cancel').fire('click');
+  };
+  const before = alerts.length;
+  await vm.runInNewContext('(async()=>{' + effects + '\n})()', {
+    require: () => ps,
+    setTimeout,
+    clearTimeout,
+    document: { body, createElement: () => dialog, getElementById: mockElement },
+  });
+  assert.equal(alerts.length, before, alerts.at(-1));
+};
+await simulate(false);
+assert.ok(events.every((v) => v === 'thumb'));
+await simulate(true);
+assert.deepEqual(events, ['thumb', 'thumb', 'full', 'full', 'write']);
+console.log('Seven live previews, pyramid alignment, cache, cancel and full resolution apply passed');
