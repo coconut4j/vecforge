@@ -38,7 +38,7 @@ input {box-sizing:border-box;background:#343840;color:#f2f5fa;border:1px solid #
 #quality {max-height:45px;overflow:auto}
 #stage {display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer}
 footer {border-top:1px solid #3b3e43}
-#apply {width:100%;margin-top:3px}
+#live,#apply {flex:1;min-width:0;margin-top:3px}
 </style>
 </head>
 <body>
@@ -49,7 +49,7 @@ footer {border-top:1px solid #3b3e43}
 <div id="stage"><img id="proof" draggable="false" style="display:none"/></div>
 </div>
 <div id="scroll"><div id="content"></div></div>
-<footer><div class="row"><div id="status" class="info"></div><div class="link" id="reset">重置参数</div></div><sp-button id="apply" variant="cta">生成新图层</sp-button></footer>
+<footer><div class="row"><div id="status" class="info"></div><div class="link" id="reset">重置参数</div></div><div class="row"><sp-button id="live" variant="cta">画布预览…</sp-button><sp-button id="apply">直接生成</sp-button></div></footer>
 </div>
 <script src="main.js"></script>
 </body></html>

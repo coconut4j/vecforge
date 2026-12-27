@@ -153,6 +153,7 @@ export async function apply(ctx, p, only, source, preview) {
   if (source && !result.some((v, i) => i % 4 === 3 && v))
     throw Error('效果超出画布或没有碎片，请调整方向或范围。');
   if (preview) {
+    if (preview.canvas) return { w, h, pixels: result, hide: !selection && !only ? [source] : [] };
     // A selection or effects-only output leaves the source visible in PS.
     if ((only || selection) && source?.visible) return { w, h, pixels: src, front: result };
     return { w, h, pixels: result };

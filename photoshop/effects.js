@@ -17,7 +17,7 @@ export const names = [
 
 async function composite(ctx, doc, p, preview, inputs) {
   const { front, source } = inputs ?? pair(doc);
-  if (!source.visible) throw Error('请显示下层背景。');
+  if (!source.visible && !preview?.canvas) throw Error('请显示下层背景。');
   const selection = doc.selection?.bounds;
   const bounds = [front, source].map((l) => l.boundsNoEffects || l.bounds);
   const pad = selection ? 2 * p.reachPx + 4 : 0;
@@ -45,7 +45,7 @@ async function composite(ctx, doc, p, preview, inputs) {
   const { w, h, scale, read } = frame(doc, area, preview);
   if (w <= 0 || h <= 0 || w * h > 24000000)
     throw Error('处理区域需在画布内，含边距不超过 2400 万像素。请缩小选区。');
-  if (preview) {
+  if (preview && !preview.canvas) {
     const bg = await read(source),
       fg = await read(front);
     if (preview.original) return { w, h, pixels: bg, front: fg };
@@ -62,11 +62,22 @@ async function composite(ctx, doc, p, preview, inputs) {
     }
     return { w, h, pixels };
   }
-  const bg = await readPixels(doc, false, area, source.id);
-  const fg = await readPixels(doc, false, area, front.id);
-  const mask = selection ? await readPixels(doc, true, area, undefined, true) : null;
+  const bg = preview ? await read(source) : await readPixels(doc, false, area, source.id);
+  const fg = preview ? await read(front) : await readPixels(doc, false, area, front.id);
+  const mask = selection
+    ? preview
+      ? await read()
+      : await readPixels(doc, true, area, undefined, true)
+    : null;
   if (ctx.isCancelled) return;
-  const result = interact(bg, fg, w, h, p, mask);
+  const result = interact(
+    bg,
+    fg,
+    w,
+    h,
+    preview ? { ...p, reachPx: Math.max(1, p.reachPx * scale) } : p,
+    mask,
+  );
   let transparent = false,
     content = false;
   for (let i = 0; i < w * h; i++) {
@@ -77,6 +88,7 @@ async function composite(ctx, doc, p, preview, inputs) {
   if (!content) throw Error('选区内没有人物，请让选区覆盖人物边缘。');
   if ((mask || cropped) && transparent) throw Error('局部合成需要不透明背景，请补齐下层底色或缩小选区。');
   if (ctx.isCancelled) return;
+  if (preview) return { w, h, pixels: result, hide: transparent ? [front, source] : [] };
   await writePixels(ctx, doc, area, result, 'VecForge · 人物与背景 · ' + passes[p.pass], async (layer) => {
     await layer.move(front, constants.ElementPlacement.PLACEBEFORE);
     if (transparent) {
@@ -119,7 +131,7 @@ export async function apply(ctx, mode, p, preview, inputs) {
     bottom: Math.min(doc.height, y + height + (layers && p.lift >= 0 ? 0 : extra)),
   };
   // Keep the preview framing fixed while dragging the wrap height.
-  if (preview && layers && inputs) {
+  if (preview && !preview.canvas && layers && inputs) {
     const margin = Math.ceil(height * 1.5) + 2;
     area.top = Math.max(0, y - margin);
     area.bottom = Math.min(doc.height, y + height + margin);
@@ -173,6 +185,7 @@ export async function apply(ctx, mode, p, preview, inputs) {
       ? await read(layers.front)
       : await readPixels(doc, false, area, layers.front.id);
     const result = wrapStrip(src, silhouette, w, h, box.y, Math.min(box.h, h - box.y), p);
+    if (preview?.canvas) return { w, h, pixels: result, hide: selection ? [] : [layer] };
     if (preview) return { w, h, pixels: result, front: silhouette };
     if (ctx.isCancelled) return;
     if (!result.some((value, index) => index % 4 === 3 && value))

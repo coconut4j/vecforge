@@ -166,7 +166,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <Sparkles size={20} className="text-emerald-300"/>
             <div className="flex-1">
               <div className="font-semibold text-sm">VecForge Studio · 常驻面板版（UXP）</div>
-              <div className="text-xs mt-1 text-zinc-300">破碎玻璃可在预览图上拖动定方向、点击对比原图。液态玻璃先在画布上调整大小和位置，再生成折射。</div>
+              <div className="text-xs mt-1 text-zinc-300">破碎玻璃、液态玻璃等效果支持 PS 画布预览。拖动滑杆调节，确定后按原分辨率生成，取消恢复原图。</div>
               <div className="text-xs mt-1 text-zinc-400">不用 Creative Cloud：解压后把整个文件夹复制到 UXP\Plugins\External，PS 里勾选开发者模式并重启（仅首次）</div>
             </div>
             <span className="text-xs text-emerald-300">下载面板版 ZIP</span><Download size={18} className="text-emerald-300"/>

@@ -177,7 +177,7 @@ export async function lens(ctx, p, preview, source, existing) {
     right: Math.min(width, p.cx + W / 2 + pad),
     bottom: Math.min(height, p.cy + H / 2 + pad),
   };
-  const area = preview ? p.view : local;
+  const area = preview && !preview.canvas ? p.view : local;
   const { w, h, read } = frame(doc, area, preview);
   if (w * h > pixelLimit)
     throw Error(
@@ -215,6 +215,7 @@ export async function lens(ctx, p, preview, source, existing) {
   const warning = '玻璃没有覆盖素材。点击「回到素材」或拖到有内容的位置。';
   if (!overlap && !preview) throw Error(warning);
   const rgba = render(src, w, h, f, optics, 'layer', Math.min(W * sx, H * sy), true);
+  if (preview?.canvas) return { w, h, pixels: rgba, hide: [existing] };
   if (preview) return { w, h, pixels: src, front: rgba, document: page, message: overlap ? '' : warning };
   if (ctx.isCancelled) return;
   const top = doc.layers[0];

@@ -68,6 +68,10 @@ async function thumbnail(doc, area, w, h, layer) {
 export function frame(doc, area, preview) {
   const width = area.right - area.left,
     height = area.bottom - area.top;
+  if (preview?.canvas) {
+    if (width * height > 24000000) throw Error('处理区域超过 2400 万像素，请缩小范围。');
+    preview.area = area;
+  }
   const scale = preview
     ? Math.min(1, (preview.maxWidth || 480) / width, (preview.maxHeight || 360) / height)
     : 1;
@@ -76,6 +80,7 @@ export function frame(doc, area, preview) {
   const read = async (layer) => {
     const key = [area.left, area.top, width, height, w, h, layer?.id ?? 'mask'].join(',');
     if (!preview.cache.has(key)) {
+      if (layer?.composite) preview.beforeComposite?.();
       const data = await thumbnail(doc, area, w, h, layer);
       if (preview.cache.size >= 6) preview.cache.delete(preview.cache.keys().next().value);
       preview.cache.set(key, data);

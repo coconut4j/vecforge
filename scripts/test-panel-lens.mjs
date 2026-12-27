@@ -360,3 +360,191 @@ console.log(
 console.log(
   'Panel lens passed: frosted appearance layer, canvas move/scale reread, live radius, refraction baked into the same layer',
 );
+
+// Simulate Photoshop history rollback, including layer visibility and order.
+doc.width = W;
+doc.height = H;
+doc.id++;
+const original = doc.layers.at(-1);
+doc.layers = [original];
+doc.activeLayers = [original];
+const commits = [];
+let currentDialog;
+documentMock.body = {
+  appendChild(dialog) {
+    currentDialog = dialog;
+    dialog.parentNode = this;
+  },
+  removeChild() {
+    currentDialog = null;
+  },
+};
+documentMock.createElement = () => ({
+  set innerHTML(markup) {
+    mount(markup);
+  },
+  showModal() {
+    return new Promise((resolve) => {
+      this.close = resolve;
+    });
+  },
+});
+ps.core.executeAsModal = async (fn, options) => {
+  const layers = doc.layers.slice(),
+    visible = layers.map((l) => l.visible);
+  return fn({
+    isCancelled: false,
+    hostControl: {
+      suspendHistory: async () => 7,
+      resumeHistory: async (_, commit) => {
+        commits.push(commit);
+        if (options.interactive) assert.equal(commit, false);
+        if (!commit) {
+          doc.layers = layers;
+          layers.forEach((l, i) => (l.visible = visible[i]));
+        }
+      },
+    },
+  });
+};
+controls.tab8.click();
+controls.bindsource.click();
+const startCount = writes.length;
+const cancel = controls.live.click();
+await wait(100);
+assert.equal(doc.layers.length, 2, controls.status.textContent);
+assert.equal(original.visible, false);
+assert.equal(writes.length, startCount + 1);
+const firstProof = writes.at(-1).bytes;
+const angle = controls['live-angle'];
+angle.value = 95;
+for (let i = 0; i < 20; i++) angle.input();
+await wait(100);
+assert.equal(writes.length, startCount + 2);
+assert.notDeepEqual(writes.at(-1).bytes, firstProof);
+assert.equal(doc.layers.length, 2);
+controls['live-enabled'].checked = false;
+controls['live-enabled'].change();
+await wait(50);
+assert.equal(original.visible, true);
+assert.equal(doc.layers[0].visible, false);
+controls['live-cancel'].click();
+await cancel;
+assert.deepEqual(doc.layers, [original]);
+assert.equal(controls.numangle.value, '-12');
+assert.deepEqual(commits, [false]);
+const confirm = controls.live.click();
+await wait(100);
+controls['live-angle'].value = 60;
+controls['live-angle'].change();
+controls['live-ok'].click();
+await confirm;
+assert.deepEqual(commits, [false, false, true]);
+assert.equal(controls.numangle.value, '60');
+assert.equal(doc.layers.length, 2);
+assert.equal(original.visible, false);
+assert.match(doc.layers[0].name, /定向破碎/);
+doc.layers = [original];
+original.visible = true;
+controls.tabmore.click();
+controls.tab0.click();
+controls.bindsource.click();
+const dismiss = controls.live.click();
+await wait(90);
+assert.equal(doc.layers.length, 2);
+currentDialog.close();
+await dismiss;
+assert.deepEqual(doc.layers, [original]);
+const put = ps.imaging.putPixels;
+ps.imaging.putPixels = async () => {
+  throw Error('write failed');
+};
+await controls.live.click();
+assert.match(controls.status.textContent, /write failed/);
+assert.deepEqual(doc.layers, [original]);
+ps.imaging.putPixels = put;
+assert.equal(currentDialog, null);
+console.log(
+  'Canvas preview: live pixels, coalescing, original, rollback, confirmation, dismissal and write failure passed',
+);
+doc.width = 1600;
+doc.height = 900;
+original.bounds = { left: 0, top: 0, right: 1600, bottom: 900 };
+controls.tab8.click();
+const large = controls.live.click();
+await wait(250);
+assert.equal(writes.at(-1).width, 1600);
+assert.equal(writes.at(-1).height, 900);
+controls['live-cancel'].click();
+await large;
+assert.deepEqual(doc.layers, [original]);
+controls.tablens.click();
+await controls.apply.click();
+const coating = doc.layers[0];
+doc.createLayer = (args) => {
+  const result = createLayer(args);
+  result.id = 43;
+  return result;
+};
+const refraction = controls.live.click();
+await wait(140);
+assert.equal(coating.visible, false, controls.status.textContent);
+assert.equal(doc.layers.length, 3);
+assert.equal(writes.at(-1).layerID, 43);
+controls['live-cancel'].click();
+await refraction;
+assert.deepEqual(doc.layers, [coating, original]);
+assert.equal(coating.visible, true);
+assert.equal(controls.apply.textContent, '生成折射效果');
+console.log('Canvas preview: scaled large document and refraction rollback passed');
+
+doc.id++;
+doc.width = W;
+doc.height = H;
+original.bounds = { left: 0, top: 0, right: W, bottom: H };
+const foreground = {
+  id: 8,
+  name: '轮廓',
+  visible: true,
+  bounds: { left: 55, top: 15, right: 110, bottom: 85 },
+};
+doc.layers = [foreground, original];
+for (const mode of [1, 2, 3, 4, 5, 6, 7]) {
+  controls.tabmore.click();
+  controls['tab' + mode].click();
+  doc.activeLayers = [foreground];
+  if (mode === 7) controls.bindsilhouette.click();
+  if (mode === 1) controls.bindmap.click();
+  if (mode === 4 || mode === 6) controls.bindfront.click();
+  doc.activeLayers = [mode === 2 ? foreground : original];
+  controls.bindsource.click();
+  const live = controls.live.click();
+  await wait(120);
+  assert.equal(doc.layers.length, 3, 'mode ' + mode + ': ' + controls.status.textContent);
+  controls['live-cancel'].click();
+  await live;
+  assert.deepEqual(doc.layers, [foreground, original]);
+  assert.ok(original.visible && foreground.visible);
+}
+console.log('Remaining seven effect workspaces previewed and rolled back');
+let finishWrite, reportStart;
+const started = new Promise((resolve) => {
+  reportStart = resolve;
+});
+ps.imaging.putPixels = async () => {
+  reportStart();
+  await new Promise((resolve) => {
+    finishWrite = resolve;
+  });
+};
+const inFlight = controls.live.click();
+await started;
+const beforeCancel = commits.length;
+controls['live-cancel'].click();
+await wait(10);
+assert.equal(commits.length, beforeCancel, 'must drain pending writes before rollback');
+finishWrite();
+await inFlight;
+assert.equal(commits.at(-1), false);
+assert.deepEqual(doc.layers, [foreground, original]);
+console.log('Cancellation while writing waits for rollback');

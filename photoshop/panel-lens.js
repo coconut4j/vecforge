@@ -403,6 +403,18 @@ export function createLensPanel(onChange) {
     createAppearance,
     refreshAppearance,
     finalize,
+    async previewInput() {
+      const saved = p;
+      const dirty = sizeDirty;
+      p = { ...saved };
+      try {
+        const { layer } = await syncGeometry();
+        return { inputs: { existing: layer }, settings: p };
+      } finally {
+        p = saved;
+        sizeDirty = dirty;
+      }
+    },
     params: () => p,
     phase: () => (layerId == null ? 'idle' : 'appearance'),
   };

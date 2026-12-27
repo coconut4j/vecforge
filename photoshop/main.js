@@ -1,3 +1,4 @@
+import { canvasPreview } from './canvas-preview';
 import { panelPreview } from './panel-preview';
 import { range, cancelDrag } from './panel-range';
 import { defaults, titles, glass, shards, layout, processEffect } from './studio-model';
@@ -262,12 +263,15 @@ function render() {
       if (!busy) fn(e);
     });
   el('apply').textContent = '生成' + titles[mode];
+  el('live').style.display = 'flex';
+  el('live').disabled = !ready;
   el('apply').disabled = !ready;
   preview.show(!el('apply').disabled);
   setStatus(el('apply').disabled ? '选中图层后点「绑定」' : '按原分辨率生成 · 可撤销');
 }
 function renderLens() {
   fields = [];
+  el('live').style.display = 'none';
   el('apply').disabled = false;
   lensPanel.stop();
   try {
@@ -282,6 +286,8 @@ function renderLens() {
 }
 function syncLensChrome() {
   const phase = lensPanel.phase();
+  el('live').style.display = phase === 'appearance' ? 'flex' : 'none';
+  el('live').disabled = false;
   el('apply').textContent = phase === 'appearance' ? '生成折射效果' : '创建外观图层';
 }
 let lensTimer;
@@ -351,6 +357,75 @@ async function applyLens() {
     syncLensChrome();
   }
 }
+async function adjustCanvas() {
+  if (busy) return;
+  if (syncDocument()) return render();
+  const lens = mode === LENS;
+  if (tabsExpanded) {
+    tabsExpanded = false;
+    drawTabs();
+  }
+  busy = true;
+  cancelDrag();
+  clearTimeout(lensTimer);
+  el('live').disabled = el('apply').disabled = true;
+  try {
+    await preview.stop();
+    const doc = documentNow();
+    const check = () => {
+      if (documentNow().id !== docID || doc.id !== docID) throw Error('文档已切换，请重新绑定。');
+    };
+    const chosen = await core.executeAsModal(
+      async (ctx) => {
+        check();
+        const { inputs, settings } = lens
+          ? await lensPanel.previewInput()
+          : { inputs: resolve(), settings: states[mode] };
+        return canvasPreview(ctx, doc, lens ? glass : mode, settings, inputs);
+      },
+      { commandName: 'VecForge · 画布预览', interactive: true },
+    );
+    if (!chosen) {
+      setStatus('已取消 · 已恢复原图');
+      return;
+    }
+    check();
+    setStatus('正在按原分辨率生成…');
+    const done = await core.executeAsModal(
+      async (ctx) => {
+        check();
+        if (lens) {
+          const saved = { ...lensPanel.params() };
+          let committed = false;
+          try {
+            Object.assign(lensPanel.params(), chosen);
+            committed = await lensPanel.finalize(ctx);
+            return committed;
+          } finally {
+            if (!committed) Object.assign(lensPanel.params(), saved);
+          }
+        }
+        await processEffect(ctx, mode, chosen, resolve());
+        return !ctx.isCancelled;
+      },
+      { commandName: 'VecForge · ' + titles[lens ? glass : mode] },
+    );
+    if (done && !lens) {
+      states[mode] = chosen;
+      render();
+    }
+    setStatus(done ? '已生成 · 可撤销' : '已取消');
+  } catch (e) {
+    setStatus(e.message || String(e), true);
+  } finally {
+    busy = false;
+    el('live').disabled = el('apply').disabled = false;
+    if (syncDocument()) render();
+    else if (lens) syncLensChrome();
+    else preview.show(true);
+  }
+}
+el('live').addEventListener('click', adjustCanvas);
 async function apply() {
   if (busy) return;
   if (syncDocument()) {

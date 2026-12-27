@@ -120,6 +120,7 @@ export async function generate(ctx, pass, shape, p, { silhouette, source } = {},
     pass,
     area.scale ? area.scale * scale : undefined,
   );
+  if (preview?.canvas) return { w, h, pixels: rgba, hide: silhouette && pass === 'layer' ? [silhouette] : [] };
   if (preview) return pass === 'layer' ? { w, h, pixels: src, front: rgba } : { w, h, pixels: rgba };
   if (ctx.isCancelled) return;
   const name = pass === 'layer' ? 'VecForge · 液态玻璃' : 'VecForge · 透明质感';
