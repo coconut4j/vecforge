@@ -1,3 +1,5 @@
+import { vectorDialog } from './vector';
+import { pathImpact } from './impact';
 import { canvasPreview } from './canvas-preview';
 import { panelPreview } from './panel-preview';
 import { range, cancelDrag } from './panel-range';
@@ -24,12 +26,24 @@ const setStatus = (s, error = false) => {
 };
 const preview = panelPreview(
   (options) => processEffect({}, mode, states[mode], resolve(), options),
-  (angle) => {
+  (change) => {
     if (busy || mode !== shards || states[mode].type === 4) return false;
-    if (angle != null) {
-      states[mode].angle = angle;
-      el('numangle').value = String(angle);
-      el('barangle').style.width = (angle + 180) / 3.6 + '%';
+    if (change) {
+      const p = states[mode];
+      if (p.type === 3 && change.angle == null) return false;
+      if (p.type < 3 && change.impact) {
+        p.impact = change.impact;
+        el('focusReset').textContent = '中心 ' + p.impact.map((t) => Math.round(t * 100)).join(',') + '% ×';
+      }
+      for (const [key, min, max] of [
+        ['angle', -180, 180],
+        ['length', 1, 85],
+      ]) {
+        if (change[key] == null) continue;
+        p[key] = change[key];
+        el('num' + key).value = String(p[key]);
+        el('bar' + key).style.width = ((p[key] - min) * 100) / (max - min) + '%';
+      }
     }
     return true;
   },
@@ -55,8 +69,22 @@ function drawTabs() {
   const more = mode !== LENS && mode !== shards;
   el('tabs').innerHTML =
     ids.slice(0, 2).map(tab).join('') +
+    '<div class="tab" id="vectors" style="width:35px;flex-grow:0">SVG</div>' +
     `<div class="tab${more ? ' active' : ''}" id="tabmore">${tabsExpanded ? '收起 ▴' : (more ? label(mode) : '更多') + ' ▾'}</div>` +
     (tabsExpanded ? ids.slice(2).map(tab).join('') : '');
+  el('vectors').addEventListener('click', async () => {
+    if (busy) return;
+    if (syncDocument()) render();
+    busy = true;
+    try {
+      const doc = documentNow();
+      if (await vectorDialog(doc)) setStatus('已置入 SVG 智能对象');
+    } catch (e) {
+      setStatus(e.message || String(e), true);
+    } finally {
+      busy = false;
+    }
+  });
   el('tabmore').addEventListener('click', () => {
     if (busy) return;
     tabsExpanded = !tabsExpanded;
@@ -82,6 +110,7 @@ function syncDocument() {
   const id = app.documents.length ? app.activeDocument.id : undefined;
   if (id === docID) return false;
   docID = id;
+  delete states[shards].impact;
   bindings.forEach((_, i) => (bindings[i] = {}));
   return true;
 }
@@ -104,6 +133,7 @@ function bind(key) {
     if (layer.kind === constants.LayerKind.GROUP) throw Error('请展开组，选择其中一个图层。');
     if (fields.some(([k]) => k !== key && bindings[mode][k]?.id === layer.id))
       throw Error('两个角色需要不同的图层。');
+    if (mode === shards) delete states[mode].impact;
     bindings[mode][key] = { id: layer.id, name: layer.name };
     render();
     el('scroll').scrollTop = 0;
@@ -177,6 +207,7 @@ function render() {
     if (p.type < 3) {
       shortcut('crystal', '碎玻璃', () => ({
         type: 0,
+        impact: p.impact || [0.5, 0.5],
         length: 24,
         count: 155,
         start: 28,
@@ -202,6 +233,34 @@ function render() {
     }
     if (!advanced) note = p.only ? '仅输出特效，保留原层。' : '无选区时隐藏原层，有选区时保留。';
     extra = quick.length ? '<div class="options">' + quick.join('') + '</div>' : '';
+    if (p.type < 3) {
+      extra +=
+        '<div class="row">' +
+        button(
+          'pathFocus',
+          '读取钢笔路径',
+          () => {
+            try {
+              Object.assign(p, pathImpact(documentNow(), resolve().source, constants));
+              render();
+            } catch (e) {
+              setStatus(e.message, true);
+            }
+          },
+          'link',
+        ) +
+        button(
+          'focusReset',
+          p.impact ? '中心 ' + p.impact.map((t) => Math.round(t * 100)).join(',') + '% ×' : '居中破碎',
+          () => {
+            if (p.impact) delete p.impact;
+            else p.impact = [0.5, 0.5];
+            render();
+          },
+          'link',
+        ) +
+        '</div>';
+    }
     const primary = ['angle', 'length', 'count', 'start', 'spread', 'bands', 'gap', 'width', 'fade'];
     const common = (key) => primary.includes(key) && (p.type >= 3 || key !== 'fade');
     details = button(

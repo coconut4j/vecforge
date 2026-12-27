@@ -1,27 +1,37 @@
-# VecForge Studio 0.5.0 · Photoshop 常驻面板版
+# VecForge Studio 0.6.0 · Photoshop 常驻面板版
 
-Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass_0.5.0` 文件夹复制到 Photoshop 的 UXP 外部插件目录，再在首选项里勾选「启用开发者模式」并重启 Photoshop 即可；不需要 Creative Cloud 或 UXP Developer Tool。包内 main.js 已包含效果引擎，无需安装 Node.js。插件不申请网络或文件读写权限。已做模拟测试，尚未在 Photoshop 实机验证。
+Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass_0.6.0` 文件夹复制到 Photoshop 的 UXP 外部插件目录，再在首选项里勾选「启用开发者模式」并重启 Photoshop 即可；不需要 Creative Cloud 或 UXP Developer Tool。包内 main.js 已包含效果引擎，无需安装 Node.js。SVG 置入使用插件临时目录，完成后清理，无需外部目录访问权限。已做模拟测试，尚未在 Photoshop 实机验证。
 
 ## 安装（复制文件夹即可）
 
 升级时先退出 Photoshop，把旧版同名插件文件夹移出 External，再复制新版本。
 
-1. 解压 `VecForge-Glass-UXP.zip`，里面是一个名为 `site.coconut4j.vecforge.glass_0.5.0` 的文件夹。不要改文件夹名（它是 manifest 的 id + `_` + version）。
+1. 解压 `VecForge-Glass-UXP.zip`，里面是一个名为 `site.coconut4j.vecforge.glass_0.6.0` 的文件夹。不要改文件夹名（它是 manifest 的 id + `_` + version）。
 2. 把整个文件夹复制到 Photoshop 扫描的 UXP 外部插件目录（没有 `External` 就新建）：
    - Windows：`C:\Program Files\Common Files\Adobe\UXP\Plugins\External\`（会弹管理员权限确认）。
      写不进 Program Files 时可以试 `%APPDATA%\Adobe\UXP\Plugins\External\`。
    - macOS：`~/Library/Application Support/Adobe/UXP/Plugins/External/`
 3. Photoshop → 编辑 → 首选项 → 增效工具（Plugins）→ 勾选「启用开发者模式 / Enable Developer Mode」。完全退出 Photoshop 再重新打开（设置重启后生效）。
 4. 菜单「增效工具 / Plugins → VecForge Studio」打开面板，把面板标签拖到图层面板旁停靠。之后随 Photoshop 启动常驻，不用再运行任何脚本。
-5. 卸载：删除 External 下的 `site.coconut4j.vecforge.glass_0.5.0` 文件夹。
+5. 卸载：删除 External 下的 `site.coconut4j.vecforge.glass_0.6.0` 文件夹。
 
 > 备用加载方式：UXP Developer Tool → Add Plugin → 选择该文件夹里的 `manifest.json` → Load。同一个文件夹，未签名插件同样需要开发者模式。
+
+## 破碎中心和飞散
+
+1. 在「破碎效果」绑定素材，选「碎玻璃」。在面板缩略图或「画布预览」弹窗的原图上点击可设中心，从中心拖动可同时设方向和距离。红点标记弹窗中的破碎中心。距离按素材或选区长边计算，最多 85%。
+2. 在 Photoshop 画布定位时，先用钢笔工具选择「路径」模式，在新工作路径上点击或按住拖出手柄，然后点面板的「读取钢笔路径」。插件读取工作路径最后一个子路径的首个锚点和右手柄。有第二个锚点时用它作为终点。读取不会删除或更改路径。修改路径后需重新读取。
+3. 点中心百分比可清除定位。三角模式使用由内向外逐渐变大的碎片，方块和切片保留各自外形。拖尾只调整方向和距离。
+
+## SVG 素材
+
+打开文档后点顶部「SVG」，无需绑定图层。可选波普圆点、虚点线、放射线、粒子飘带、漫画集中线或撞色碎片。调整参数、颜色或点「换一组」，然后点「置入图层」。每次创建一个嵌入 SVG 的智能对象，可用自由变换缩放。各图元不会拆成独立的 Photoshop 形状层。
 
 ## 在 Photoshop 画布上调节
 
 绑定素材后点底部「画布预览…」。破碎效果先在面板选择碎片类型、预设和输出方式，再在弹窗拖动方向、距离、密度等滑杆。其他绑定效果也可以这样调节。液态玻璃先创建外观并在画布定位，再点「画布预览…」调整折射。
 
-- 拖动时按最长边 420 px 快速计算，停下后按最长边 1200 px 细化，回填到原位置。大图可能有颗粒感，边缘、细线和最终效果会有差异。
+- 拖动时按最长边 360 px 快速计算，停下后按最长边 1200 px 细化，回填到原位置。大图可能有颗粒感，边缘、细线和最终效果会有差异。
 - 取消勾选「预览」可对比原图。「还原参数」恢复打开窗口时的设置。
 - 预览期间使用临时图层。取消或关闭窗口会回滚预览。点「确定」会清除临时状态，再按原分辨率生成一次。液态玻璃会更新外观层。
 - 仍可用旁边的生成按钮跳过预览，直接生成。
@@ -32,7 +42,7 @@ Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass
 
 - 在预览图上拖动可指定飞散方向，点「反向」翻转方向，点「换一组」改变随机排列。扩散模式没有方向。
 - 「更多参数」可切换完整效果与仅特效。三角、方块和切片支持切面光，设为 0 可去除边缘明暗。
-- 点预览图或「看原图」切换前后对比。预览按缩略图计算，拖动时降低采样，停下后细化。它只显示绑定素材与效果，不包含整个 Photoshop 文档。细线、碎片边缘和实际像素可能有差异。
+- 点「看原图」切换前后对比。预览按缩略图计算，拖动时降低采样，停下后细化。它只显示绑定素材与效果，不包含整个 Photoshop 文档。细线、碎片边缘和实际像素可能有差异。
 - 修改源图像或选区后点「刷新」重新取样。「收起」会暂停预览，适合较矮的停靠面板。
 - 滑杆可点击定位、拖动、直接输入数值，或用加减按钮微调。按住 Shift 点击加减可调整 10 个单位。「重置参数」保留绑定，双图层效果可直接「互换」。
 - 其他效果从「更多」切换。除独立的液态玻璃工作区外，各效果绑定完成后均自动预览。面板缩略图不写入文档。
@@ -63,7 +73,7 @@ Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass
 
 ## 排错与反馈
 
-- 加载失败时检查 Photoshop 版本、开发者模式、文件夹名与层级（External 下直接是 `site.coconut4j.vecforge.glass_0.5.0`，里面是 manifest.json / index.html / main.js），并彻底重启 Photoshop。使用 UDT 时可在 Debug 中查看 Console。
+- 加载失败时检查 Photoshop 版本、开发者模式、文件夹名与层级（External 下直接是 `site.coconut4j.vecforge.glass_0.6.0`，里面是 manifest.json / index.html / main.js），并彻底重启 Photoshop。使用 UDT 时可在 Debug 中查看 Console。
 - 如当前选区报错，先用普通矩形选区测试，排除全选、空选区、快速蒙版和特殊通道。请记录 PS、系统版本、文档模式、尺寸、操作步骤及第一条完整错误。
 - 仓库开发者可在根目录使用 Node.js 22，运行 npm ci 和 npm run test:glass，重新生成 photoshop/dist/VecForge-Glass-UXP.zip。不要加载源码目录的 manifest，开发时加载 dist 内的 manifest。
 

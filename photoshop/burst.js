@@ -29,7 +29,8 @@ function bevelEdges(points) {
   return points.map(([x, y], i) => {
     const [u, v] = points[(i + 1) % points.length];
     const length = Math.hypot(u - x, v - y) || 1;
-    const a = (y - v) / length, b = (u - x) / length;
+    const a = (y - v) / length,
+      b = (u - x) / length;
     return { a, b, c: a * (0.5 - x) + b * (0.5 - y), light: 0.55 * a + 0.83 * b };
   });
 }
@@ -59,6 +60,7 @@ function pixels(src, mask, w, h, box, p, only) {
     for (const { points, moving, cos, sin, dx, dy, alpha } of fragments(box, p)) {
       if (!moving && only) continue;
       const rotated = points.map(([x, y]) => [cos * x - sin * y + dx, sin * x + cos * y + dy]);
+      const reflection = p.impact && moving ? (Math.min(0.18, Math.abs(sin) * 0.32) * p.glint) / 100 : 0;
       const edges = p.glint && moving ? bevelEdges(rotated) : null;
       fill(rotated, w, h, (x, y, k) => {
         const a = x + 0.5 - dx,
@@ -73,7 +75,8 @@ function pixels(src, mask, w, h, box, p, only) {
         out[k + 2] = src[4 * i + 2];
         out[k + 3] = mask[i] * alpha;
         if (!edges) return;
-        let nearest = bevel, light = 0;
+        let nearest = bevel,
+          light = 0;
         for (let j = 0; j < edges.length; j++) {
           const edge = edges[j];
           const distance = Math.abs(edge.a * x + edge.b * y + edge.c);
@@ -86,7 +89,8 @@ function pixels(src, mask, w, h, box, p, only) {
         const shine = strength * (light > 0 ? light : light * 0.48);
         for (let c = 0; c < 3; c++) {
           const value = out[k + c];
-          out[k + c] = value + (shine > 0 ? 255 - value : value) * shine;
+          const face = value + ((sin > 0 ? 225 + c * 15 : 0) - value) * reflection;
+          out[k + c] = face + (shine > 0 ? 255 - face : face) * shine;
         }
       });
     }
@@ -122,7 +126,12 @@ export async function apply(ctx, p, only, source, preview) {
   const extra =
     p.mode === 'pulse' ? (Math.min(width, height) * p.gap * p.bands) / 100 : Math.max(width, height) * 0.08;
   const margin = (d, n) =>
-    Math.ceil(3 + extra + (p.mode === 'pulse' ? 0 : Math.max(0, d) * length + Math.abs(n) * side));
+    Math.ceil(
+      3 +
+        extra +
+        (p.impact ? side : 0) +
+        (p.mode === 'pulse' ? 0 : Math.max(0, d) * length + Math.abs(n) * side),
+    );
   const area = {
     left: Math.max(0, x - margin(-u, v)),
     top: Math.max(0, y - margin(-v, u)),
@@ -131,23 +140,47 @@ export async function apply(ctx, p, only, source, preview) {
   };
   const { w, h, read, scale } = frame(doc, area, preview);
   if (w * h > 24000000) throw Error('选区含效果边距超过 2400 万像素，请减小选区或距离。');
+  const box = { x: (x - area.left) * scale, y: (y - area.top) * scale, w: width * scale, h: height * scale };
+  // Cache the occupied source independently of the changing flight margins.
+  // During a drag only resample the cached thumbnail into the new rectangle.
+  const stable = preview && p.impact && p.mode === 'shards' && (!selection || preview.canvas);
+  const sample = async (layer) => {
+    if (!stable) return read(layer);
+    const crop = frame(
+      doc,
+      { left: x, top: y, right: x + width, bottom: y + height },
+      { ...preview, canvas: false },
+    );
+    const bytes = await crop.read(layer);
+    const src = layer ? new Uint32Array(bytes.buffer) : bytes;
+    const out = layer ? new Uint32Array(w * h) : new Uint8Array(w * h);
+    const left = Math.round(box.x),
+      right = Math.min(w, Math.round(box.x + box.w));
+    const bottom = Math.min(h, Math.round(box.y + box.h));
+    for (let j = Math.round(box.y); j < bottom; j++) {
+      const row = Math.min(crop.h - 1, Math.floor(((j + 0.5 - box.y) * crop.h) / box.h)) * crop.w;
+      for (let i = left; i < right; i++) {
+        out[j * w + i] = src[row + Math.min(crop.w - 1, Math.floor(((i + 0.5 - box.x) * crop.w) / box.w))];
+      }
+    }
+    return new Uint8Array(out.buffer);
+  };
   const mask = selection
     ? preview
-      ? await read()
+      ? await sample()
       : await readPixels(doc, true, area, undefined, !!source)
     : new Uint8Array(w * h).fill(255);
   const src = preview
-    ? await read(source)
+    ? await sample(source)
     : !source && only && p.mode === 'pulse'
       ? null
       : await readPixels(doc, false, area, source?.id);
-  if (preview?.original) return { w, h, pixels: src };
+  if (preview?.original) return { w, h, pixels: src, box };
   if (source) {
     for (let i = 0; i < mask.length; i++) mask[i] = Math.round((mask[i] * src[i * 4 + 3]) / 255);
     if (!mask.some(Boolean)) throw Error('破碎范围内没有像素，请检查素材与选区。');
   }
   if (ctx.isCancelled) return;
-  const box = { x: (x - area.left) * scale, y: (y - area.top) * scale, w: width * scale, h: height * scale };
   const result = pixels(src, mask, w, h, box, p, only);
   if (ctx.isCancelled) return;
   if (source && !result.some((v, i) => i % 4 === 3 && v))
@@ -155,8 +188,8 @@ export async function apply(ctx, p, only, source, preview) {
   if (preview) {
     if (preview.canvas) return { w, h, pixels: result, hide: !selection && !only ? [source] : [] };
     // A selection or effects-only output leaves the source visible in PS.
-    if ((only || selection) && source?.visible) return { w, h, pixels: src, front: result };
-    return { w, h, pixels: result };
+    if ((only || selection) && source?.visible) return { w, h, pixels: src, front: result, box };
+    return { w, h, pixels: result, box };
   }
   const label = { pulse: '轮廓扩散', shards: '定向破碎', trail: '取色拖尾' }[p.mode];
   await writePixels(

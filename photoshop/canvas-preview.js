@@ -1,3 +1,5 @@
+import { bindImpactMap } from './impact';
+import { frame, jpeg } from './preview';
 import { writePixels } from './engine';
 import { processEffect, layout, glassSliders, shards, titles } from './studio-model';
 const { constants } = require('photoshop');
@@ -45,11 +47,29 @@ export async function canvasPreview(ctx, doc, mode, settings, inputs) {
   );
   const p = { ...settings },
     cache = new Map();
+  let map = '';
+  if (mode === shards && p.type < 3) {
+    const b = doc.selection?.bounds || inputs.source.boundsNoEffects || inputs.source.bounds;
+    const area = {
+      left: Math.max(0, Math.floor(b.left)),
+      top: Math.max(0, Math.floor(b.top)),
+      right: Math.min(doc.width, Math.ceil(b.right)),
+      bottom: Math.min(doc.height, Math.ceil(b.bottom)),
+    };
+    if (area.right <= area.left || area.bottom <= area.top) throw Error('破碎范围在画布外。');
+    const { w, h, read } = frame(doc, area, { cache, maxWidth: 560, maxHeight: 240 });
+    const url = await jpeg({ w, h, pixels: await read(inputs.source) });
+    const fit = Math.min(280 / w, 120 / h);
+    map = `<div class="hint">点图设中心 · 拖出飞散方向与距离</div>
+    <div class="row" style="justify-content:center"><div id="live-map" style="position:relative;cursor:crosshair;width:${Math.max(1, Math.round(w * fit))}px;height:${Math.max(1, Math.round(h * fit))}px">
+    <img src="${url}" draggable="false" style="width:100%;height:100%"/>
+    <div id="live-marker" style="position:absolute;width:12px;height:12px;border-radius:6px;margin:-6px;border:2px solid #fff;background:#ff4778"></div></div></div>`;
+  }
   const dialog = document.createElement('dialog');
   const list = controls(mode, p, lens);
   dialog.innerHTML = `<div style="display:flex;flex-direction:column;width:328px;padding:12px">
-    <div class="title">${titles[mode]} · 画布预览</div>
-    <div style="display:flex;flex-direction:column;max-height:390px;overflow:auto">
+    <div class="title">${titles[mode]} · 画布预览</div>${map}
+    <div style="display:flex;flex-direction:column;max-height:${map ? 285 : 390}px;overflow:auto">
     ${list.map(([key, label, min, max]) => `<sp-slider style="width:290px;flex-shrink:0" id="live-${key}" min="${min}" max="${max}" value="${p[key]}"><sp-label slot="label">${label}</sp-label></sp-slider>`).join('')}
     </div>
     <div class="row"><sp-checkbox id="live-enabled" checked>预览</sp-checkbox><div class="info"></div><div class="link" id="live-reset">还原参数</div></div>
@@ -83,12 +103,12 @@ export async function canvasPreview(ctx, doc, mode, settings, inputs) {
       status.textContent = '原图 · 勾选预览可继续调整';
       return;
     }
-    const limit = draft ? 420 : 1200;
+    const limit = draft ? 360 : 1200;
     const options = { canvas: true, cache, maxWidth: limit, maxHeight: limit };
     // A lens samples the composite, so exclude both the coating and our proof.
     if (lens) options.beforeComposite = () => visibility([inputs.existing]);
     const result = await processEffect(ctx, mode, p, inputs, options);
-    if (stopped() || !enabled.checked) return;
+    if (stopped() || !enabled.checked || pending === false) return;
     if (!temporary) {
       temporary = await doc.createLayer({ name: 'VecForge · 临时预览' });
       await temporary.move(
@@ -142,11 +162,14 @@ export async function canvasPreview(ctx, doc, mode, settings, inputs) {
     dialog.close();
   }
   try {
+    const mark = map ? bindImpactMap(get, p, queue) : null;
     enabled.checked = true;
     enabled.addEventListener('change', () => queue());
     get('cancel').addEventListener('click', () => close(false));
     get('ok').addEventListener('click', () => close(true));
     get('reset').addEventListener('click', () => {
+      p.impact = settings.impact;
+      mark?.();
       for (const [key] of list) get(key).value = p[key] = settings[key];
       queue();
     });

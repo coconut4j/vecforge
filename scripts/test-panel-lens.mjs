@@ -176,6 +176,7 @@ vm.runInNewContext(code, {
   clearTimeout,
   setInterval() {},
   require: (id) => {
+    if (id === 'uxp') return uxp;
     assert.equal(id, 'photoshop');
     return ps;
   },
@@ -416,6 +417,14 @@ assert.equal(doc.layers.length, 2, controls.status.textContent);
 assert.equal(original.visible, false);
 assert.equal(writes.length, startCount + 1);
 const firstProof = writes.at(-1).bytes;
+const map = controls['live-map'];
+map.getBoundingClientRect = () => ({ left: 10, top: 20, width: 200, height: 100 });
+map.pointerdown({ clientX: 60, clientY: 45 });
+map.pointermove({ clientX: 120, clientY: 45 });
+map.pointerup({ clientX: 120, clientY: 45 });
+assert.equal(controls['live-length'].value, 30);
+assert.equal(controls['live-angle'].value, 0);
+assert.equal(controls['live-marker'].style.left, '25%');
 const angle = controls['live-angle'];
 angle.value = 95;
 for (let i = 0; i < 20; i++) angle.input();
@@ -433,8 +442,18 @@ await cancel;
 assert.deepEqual(doc.layers, [original]);
 assert.equal(controls.numangle.value, '-12');
 assert.deepEqual(commits, [false]);
+ps.constants.PathKind = { WORKPATH: 'work' };
+doc.pathItems = [
+  { kind: 'work', subPathItems: [{ pathPoints: [{ anchor: [45, 50], rightDirection: [45, 5] }] }] },
+];
+controls.pathFocus.click();
+assert.equal(controls.numangle.value, '-90');
+assert.equal(controls.numlength.value, '25');
+
 const confirm = controls.live.click();
 await wait(100);
+assert.equal(controls['live-marker'].style.left, '25%');
+assert.equal(controls['live-marker'].style.top, '50%');
 controls['live-angle'].value = 60;
 controls['live-angle'].change();
 controls['live-ok'].click();
@@ -548,3 +567,73 @@ await inFlight;
 assert.equal(commits.at(-1), false);
 assert.deepEqual(doc.layers, [foreground, original]);
 console.log('Cancellation while writing waits for rollback');
+
+let embedded,
+  deleted = 0;
+const file = {
+  write: async (text) => {
+    embedded = text;
+  },
+  delete: async () => {
+    deleted++;
+  },
+};
+const uxp = {
+  storage: {
+    formats: { utf8: 'utf8' },
+    localFileSystem: {
+      getTemporaryFolder: async () => ({
+        createFile: async (name) => {
+          assert.match(name, /\.svg$/);
+          return file;
+        },
+      }),
+      createSessionToken: (entry) => {
+        assert.equal(entry, file);
+        return 'temp-token';
+      },
+    },
+  },
+};
+ps.constants.LayerKind.SMARTOBJECT = 'smart';
+ps.action = {
+  batchPlay: async ([event]) => {
+    assert.equal(event._obj, 'placeEvent');
+    assert.equal(event.null._path, 'temp-token');
+    assert.equal(event.linked, false);
+    const smart = { id: 77, kind: 'smart', visible: true };
+    doc.layers.unshift(smart);
+    doc.activeLayers = [smart];
+    return [{}];
+  },
+};
+const vector = controls.vectors.click();
+const svg = () => decodeURIComponent(controls['svg-image'].src.split(',')[1]);
+for (let i = 0; i < 6; i++) {
+  controls['svg-kind' + i].click();
+  const first = svg();
+  assert.match(first, /^<svg /);
+  assert.match(first, /<path /);
+  assert.doesNotMatch(first, /NaN|undefined|<image/);
+  controls['svg-next'].click();
+  assert.notEqual(svg(), first, 'seed variation ' + i);
+}
+controls['svg-kind1'].click();
+controls['svg-variant2'].click();
+const chosen = svg();
+controls['svg-place'].click();
+await vector;
+assert.equal(embedded, chosen);
+assert.equal(deleted, 1);
+assert.match(doc.layers[0].name, /虚点线/);
+assert.equal(commits.at(-1), true);
+ps.action.batchPlay = async () => [{ _obj: 'error', message: 'place failed' }];
+const failedPlace = controls.vectors.click();
+controls['svg-place'].click();
+await failedPlace;
+assert.equal(deleted, 2);
+assert.equal(commits.at(-1), false);
+assert.match(controls.status.textContent, /place failed/);
+console.log(
+  'SVG: six random generators, embedded smart object, history rollback and temporary cleanup passed',
+);

@@ -13,7 +13,7 @@ await build({
   entryPoints: ['photoshop/main.js'],
   outfile: dir + '/main.js',
   bundle: true,
-  external: ['photoshop'],
+  external: ['photoshop','uxp'],
   platform: 'node',
   target: 'es2019',
   format: 'cjs',

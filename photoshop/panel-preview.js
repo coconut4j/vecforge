@@ -1,3 +1,4 @@
+import { gesture } from './impact';
 import { jpeg } from './preview';
 
 const el = (id) => document.getElementById(id);
@@ -23,16 +24,34 @@ export function panelPreview(render, direction) {
   stage.addEventListener('pointerdown', (e) => {
     moved = false;
     if (!active || folded || original || !direction()) return;
-    start = { x: e.clientX, y: e.clientY };
+    const rect = img.getBoundingClientRect();
+    let focus;
+    if (size?.box && rect.width && rect.height) {
+      const { box, w, h } = size;
+      const x = (((e.clientX - rect.left) * w) / rect.width - box.x) / box.w;
+      const y = (((e.clientY - rect.top) * h) / rect.height - box.y) / box.h;
+      if (x < 0 || x > 1 || y < 0 || y > 1) return;
+      focus = { x, y, span: Math.max((box.w * rect.width) / w, (box.h * rect.height) / h) };
+    }
+    start = { x: e.clientX, y: e.clientY, focus };
     if (e.pointerId != null) stage.setPointerCapture?.(e.pointerId);
   });
   function aim(e, moving) {
     if (!start) return;
     const x = e.clientX - start.x,
       y = e.clientY - start.y;
-    if (Math.hypot(x, y) < 5) return;
+    const f = start.focus;
+    if (Math.hypot(x, y) < 5) {
+      if (!moving && !moved && f && direction(gesture(f.x, f.y, 0, 0, f.span))) {
+        moved = true;
+        update();
+      }
+      return;
+    }
     moved = true;
-    direction(Math.round((Math.atan2(y, x) * 180) / Math.PI));
+    direction(
+      f ? gesture(f.x, f.y, x, y, f.span) : { angle: Math.round((Math.atan2(y, x) * 180) / Math.PI) },
+    );
     update(moving);
   }
   stage.addEventListener('pointermove', (e) => aim(e, true));
@@ -68,7 +87,7 @@ export function panelPreview(render, direction) {
         const url = await jpeg(result);
         if (id !== generation || queued) continue;
         stage.style.display = 'flex';
-        size = { w: result.w, h: result.h };
+        size = { w: result.w, h: result.h, box: result.box };
         fit();
         img.src = url;
         img.style.display = 'block';
@@ -77,7 +96,7 @@ export function panelPreview(render, direction) {
           : draft
             ? '快速预览'
             : direction()
-              ? '拖动定方向'
+              ? '点按定位 · 拖动飞散'
               : '效果预览';
       } catch (e) {
         if (id !== generation || queued) continue;

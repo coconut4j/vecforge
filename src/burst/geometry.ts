@@ -33,47 +33,94 @@ export function direction(p: Settings) {
   const a = (p.angle * Math.PI) / 180;
   return { u: Math.cos(a), v: Math.sin(a) };
 }
-export function fragments(b: Box, p: Settings) {
+// Adjacent sectors share the same fracture vertices. More rings near the
+// impact point give small chips at the core and larger pieces at the edges.
+function impactCells(b: Box, focus: Point, count: number, rand: () => number) {
+  const n = Math.max(1, Math.round(Math.sqrt(count / 8)));
+  const rings = Math.max(1, Math.round((count / (4 * n) + 1) / 2));
+  const corners: Point[] = [
+    [b.x, b.y],
+    [b.x + b.w, b.y],
+    [b.x + b.w, b.y + b.h],
+    [b.x, b.y + b.h],
+  ];
+  const rim: Point[] = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = corners[i],
+      [u, v] = corners[(i + 1) % 4];
+    for (let j = 0; j < n; j++) {
+      const t = (j + (j ? (rand() - 0.5) * 0.64 : 0)) / n;
+      rim.push([x + (u - x) * t, y + (v - y) * t]);
+    }
+  }
+  const cells: Point[][] = [];
+  let inner: Point[] = [];
+  for (let k = 1; k <= rings; k++) {
+    const outer = rim.map(([x, y]): Point => {
+      const t = ((k + (k === rings ? 0 : (rand() - 0.5) * 0.64)) / rings) ** 1.42;
+      return [focus[0] + (x - focus[0]) * t, focus[1] + (y - focus[1]) * t];
+    });
+    for (let i = 0; i < rim.length; i++) {
+      const j = (i + 1) % rim.length;
+      if (k === 1) cells.push([focus, outer[i], outer[j]]);
+      else if (rand() < 0.5) cells.push([inner[i], outer[i], outer[j]], [inner[i], outer[j], inner[j]]);
+      else cells.push([inner[i], outer[i], inner[j]], [inner[j], outer[i], outer[j]]);
+    }
+    inner = outer;
+  }
+  return cells;
+}
+
+export function fragments(b: Box, p: Settings & { impact?: Point }) {
   const rand = generator(p.seed),
     { u, v } = direction(p);
   const { x, y, w, h } = b,
     s = Math.max(w, h);
-  const nx = Math.max(1, Math.round(Math.sqrt((p.count * w) / h / (p.kind === 'triangle' ? 2 : 1))));
-  const cols = Math.min(p.count, p.kind === 'strip' ? Math.max(1, Math.round(nx / 3)) : nx);
-  const rows = Math.max(1, Math.round(p.count / cols / (p.kind === 'triangle' ? 2 : 1)));
-  const grid = Array.from({ length: rows + 1 }, (_, j) =>
-    Array.from({ length: cols + 1 }, (_, i): Point => {
-      const jitter = p.kind === 'triangle' ? 0.6 : 0;
-      return [
-        x + ((i + (i && i < cols ? (rand() - 0.5) * jitter : 0)) * w) / cols,
-        y + ((j + (j && j < rows ? (rand() - 0.5) * jitter : 0)) * h) / rows,
-      ];
-    }),
-  );
+  const focus: Point | undefined = p.impact ? [x + w * p.impact[0], y + h * p.impact[1]] : undefined;
   const cells: Point[][] = [];
-  for (let j = 0; j < rows; j++)
-    for (let i = 0; i < cols; i++) {
-      const a = grid[j][i],
-        c = grid[j + 1][i + 1],
-        d = grid[j + 1][i],
-        e = grid[j][i + 1];
-      if (p.kind !== 'triangle') cells.push([a, e, c, d]);
-      else if (rand() < 0.5) cells.push([a, e, c], [a, c, d]);
-      else cells.push([a, e, d], [e, c, d]);
-    }
+  if (focus && p.kind === 'triangle') cells.push(...impactCells(b, focus, p.count, rand));
+  else {
+    const nx = Math.max(1, Math.round(Math.sqrt((p.count * w) / h / (p.kind === 'triangle' ? 2 : 1))));
+    const cols = Math.min(p.count, p.kind === 'strip' ? Math.max(1, Math.round(nx / 3)) : nx);
+    const rows = Math.max(1, Math.round(p.count / cols / (p.kind === 'triangle' ? 2 : 1)));
+    const grid = Array.from({ length: rows + 1 }, (_, j) =>
+      Array.from({ length: cols + 1 }, (_, i): Point => {
+        const jitter = p.kind === 'triangle' ? 0.6 : 0;
+        return [
+          x + ((i + (i && i < cols ? (rand() - 0.5) * jitter : 0)) * w) / cols,
+          y + ((j + (j && j < rows ? (rand() - 0.5) * jitter : 0)) * h) / rows,
+        ];
+      }),
+    );
+    for (let j = 0; j < rows; j++)
+      for (let i = 0; i < cols; i++) {
+        const a = grid[j][i],
+          c = grid[j + 1][i + 1],
+          d = grid[j + 1][i],
+          e = grid[j][i + 1];
+        if (p.kind !== 'triangle') cells.push([a, e, c, d]);
+        else if (rand() < 0.5) cells.push([a, e, c], [a, c, d]);
+        else cells.push([a, e, d], [e, c, d]);
+      }
+  }
   return cells.map((points) => {
     const cx = points.reduce((n, a) => n + a[0], 0) / points.length;
     const cy = points.reduce((n, a) => n + a[1], 0) / points.length;
-    const progress =
-      0.5 + ((cx - x - w / 2) * u + (cy - y - h / 2) * v) / (Math.abs(u) * w + Math.abs(v) * h);
+    const rx = focus ? cx - focus[0] : 0,
+      ry = focus ? cy - focus[1] : 0;
+    const radius = Math.hypot(rx, ry);
+    const progress = focus
+      ? 1 - radius / s + (0.22 * (rx * u + ry * v)) / s
+      : 0.5 + ((cx - x - w / 2) * u + (cy - y - h / 2) * v) / (Math.abs(u) * w + Math.abs(v) * h);
     const t = unit((progress - p.start / 100 + (rand() - 0.5) * 0.16) / (1 - p.start / 100));
     const distance = (t * (0.1 + 0.9 * rand()) * p.length * s) / 100;
     const side = (distance * (rand() - 0.5) * p.spread) / 50;
+    const radial = focus && radius ? (distance * p.spread) / (100 * radius) : 0;
     const a = (t * (rand() - 0.5) * 2 * p.turn * Math.PI) / 180;
     const cos = Math.cos(a),
       sin = Math.sin(a);
-    const dx = cx + distance * u - side * v - cos * cx + sin * cy,
-      dy = cy + distance * v + side * u - sin * cx - cos * cy;
+    const dx = cx + radial * rx + distance * u - side * v - cos * cx + sin * cy,
+      dy = cy + radial * ry + distance * v + side * u - sin * cx - cos * cy;
     return {
       points,
       cos,
