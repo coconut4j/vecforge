@@ -1,12 +1,11 @@
 import { defaults, titles, glass, shards, layout, processEffect } from './studio-model';
-import { lens } from './lens';
 import { createLensPanel } from './panel-lens';
 const { app, core, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
 const states = titles.map((_, i) => defaults(i));
 const bindings = titles.map(() => ({}));
 const LENS = 'lens';
-const lensPanel = createLensPanel();
+const lensPanel = createLensPanel(lensChanged);
 let mode = 4,
   busy = false,
   docID,
@@ -29,7 +28,7 @@ function drawTabs() {
           mode = i;
           if (i !== LENS) syncDocument();
           render();
-          el('content').scrollTop = 0;
+          if (el('scroll')) el('scroll').scrollTop = 0;
         },
       ]);
       return `<div class="${mode === i ? 'tab active' : 'tab'}" id="${id}">${label}</div>`;
@@ -165,44 +164,97 @@ function render() {
 }
 function renderLens() {
   fields = [];
-  el('apply').textContent = '生成玻璃图层';
   el('apply').disabled = false;
-  el('output').textContent = '实时预览只读；点击生成后写入新图层，图层名保留可重开的 [VF1:…] 参数。';
-  status('就绪 · 拖动预览中的玻璃，滚轮或 Alt+滚轮缩放');
   lensPanel.stop();
   try {
     lensPanel.show(documentNow());
-    if (lensPanel.params()?.autoScaled)
-      el('output').textContent =
-        '画布很大，默认玻璃已自动缩小，让含边距的处理范围保持在 2400 万像素内；可再调宽高和各项参数。';
+    syncLensChrome();
+    status(
+      lensPanel.phase() === 'appearance'
+        ? '外观已就绪 · 在画布里拖动或用 Ctrl+T 调整，满意后点「生成折射效果」'
+        : '第一步 · 点「创建外观图层」，然后在画布里拖动 / Ctrl+T 调整位置和大小',
+    );
   } catch (e) {
     status(e.message || String(e), true);
   }
 }
+function syncLensChrome() {
+  const phase = lensPanel.phase();
+  el('apply').textContent = phase === 'appearance' ? '生成折射效果' : '创建外观图层';
+  el('output').textContent =
+    phase === 'appearance'
+      ? '当前是磨砂外观层（未计算折射）。在画布里拖动 / Ctrl+T 调整，面板改参数会自动刷新外观。'
+      : lensPanel.params()?.autoScaled
+        ? '画布很大，默认外观已自动缩小到 2400 万像素处理范围内。先创建外观，再在画布里调整位置和大小。'
+        : '① 创建磨砂玻璃外观（不算折射）→ ② 在画布里拖动 / Ctrl+T 调整 → ③ 生成折射效果';
+}
+let lensTimer;
+function lensChanged() {
+  if (mode !== LENS || lensPanel.phase() !== 'appearance') return;
+  clearTimeout(lensTimer);
+  lensTimer = setTimeout(() => {
+    refreshLensAppearance();
+  }, 260);
+}
+async function refreshLensAppearance() {
+  if (busy || mode !== LENS || lensPanel.phase() !== 'appearance') return;
+  busy = true;
+  try {
+    await core.executeAsModal(
+      async (ctx) => {
+        await lensPanel.refreshAppearance(ctx);
+      },
+      { commandName: 'VecForge · 更新玻璃外观' },
+    );
+    status('外观已更新 · 继续在画布里拖动 / Ctrl+T 调整，满意后生成折射');
+  } catch (e) {
+    status(e.message || String(e), true);
+  } finally {
+    busy = false;
+    if (mode === LENS) syncLensChrome();
+  }
+}
 async function applyLens() {
-  const doc = documentNow();
-  const p = lensPanel.params();
-  if (!p) return;
+  if (!lensPanel.params()) return;
+  clearTimeout(lensTimer);
   busy = true;
   el('apply').disabled = true;
   try {
-    status('正在生成液态玻璃…');
-    const done = await core.executeAsModal(
-      async (ctx) => {
-        await lens(ctx, { ...p }, undefined, null, undefined);
-        return !ctx.isCancelled;
-      },
-      { commandName: 'VecForge · 液态玻璃' },
-    );
-    if (done) {
-      lensPanel.afterApply(doc);
-      status('已生成新的玻璃图层 · 可调整预览继续做下一块，Ctrl+Z 可撤销');
-    } else status('已取消');
+    if (lensPanel.phase() === 'appearance') {
+      status('正在生成折射效果…');
+      let done = false;
+      await core.executeAsModal(
+        async (ctx) => {
+          done = await lensPanel.finalize(ctx);
+        },
+        { commandName: 'VecForge · 生成液态玻璃' },
+      );
+      status(
+        done && lensPanel.phase() === 'idle'
+          ? '已把外观层烘焙成折射玻璃 · 图层名带 [VF1:…]，可继续创建下一块'
+          : '已取消',
+      );
+    } else {
+      status('正在创建磨砂外观…');
+      let done = false;
+      await core.executeAsModal(
+        async (ctx) => {
+          done = await lensPanel.createAppearance(ctx);
+        },
+        { commandName: 'VecForge · 创建玻璃外观' },
+      );
+      status(
+        done && lensPanel.phase() === 'appearance'
+          ? '外观已创建 · 在画布里拖动或用 Ctrl+T 调整大小，满意后点「生成折射效果」'
+          : '已取消',
+      );
+    }
   } catch (e) {
     status(e.message || String(e), true);
   } finally {
     busy = false;
     el('apply').disabled = false;
+    syncLensChrome();
   }
 }
 async function apply() {
@@ -237,6 +289,7 @@ el('reset').addEventListener('click', () => {
   if (busy) return;
   if (mode === LENS) {
     lensPanel.reset();
+    lensChanged();
     return;
   }
   states[mode] = defaults(mode);
@@ -248,5 +301,7 @@ el('apply').addEventListener('click', apply);
 syncDocument();
 render();
 setInterval(() => {
-  if (!busy && syncDocument()) render();
+  if (busy) return;
+  if (syncDocument()) render();
+  else if (mode === LENS) lensPanel.syncInfo();
 }, 800);

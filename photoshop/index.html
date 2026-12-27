@@ -16,7 +16,9 @@ header,footer {display:flex;flex-direction:column;padding:12px;flex-shrink:0;bac
 .tab:hover,.chip:hover {background:#464951}
 .active,.active:hover {background:#96e3d0;color:#132c28;font-weight:bold}
 .link {color:#96e3d0;padding:4px}
-#content {display:block;overflow:auto;min-height:0;flex:1;padding:0 12px 12px}
+#scroll {display:flex;flex-direction:column;overflow:auto;min-height:0;flex:1;padding:0 12px 12px}
+#tabs,#content {flex-shrink:0}
+#content {display:block}
 .title {font-weight:bold;font-size:13px;margin:14px 0 6px}
 .hint,#status,.label {font-size:11px;color:#bec3cc;line-height:16px}
 .slot {background:#2c2f34;margin:6px 0;padding:7px;border-radius:6px}
@@ -33,9 +35,11 @@ footer {border-top:1px solid #3b3e43}
 <body>
 <header>
 <div class="row"><div class="mark">VF</div><div class="brand">VecForge</div><div class="link" id="reset">重置当前效果</div></div>
-<div class="tabs" id="tabs"></div>
 </header>
+<div id="scroll">
+<div class="tabs" id="tabs"></div>
 <div id="content"></div>
+</div>
 <footer><div id="output" class="hint"></div><sp-button id="apply" variant="cta">生成新图层</sp-button><div id="status"></div></footer>
 <script src="main.js"></script>
 </body></html>

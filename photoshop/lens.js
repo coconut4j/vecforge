@@ -138,6 +138,27 @@ function lensField(w, h, cx, cy, a, b, p) {
     }
   return f;
 }
+
+// Step 1 of the UXP panel workflow: a frosted glass coating on a transparent
+// layer — no background sampling, so it is cheap and can be freely moved or
+// scaled in Photoshop before the real refraction is baked.
+export function glassAppearance(p) {
+  const W = Math.max(1, Math.round(p.pxWidth)),
+    H = Math.max(1, Math.round(p.pxHeight));
+  const f = lensField(W, H, W / 2, H / 2, W / 2, H / 2, p);
+  const optics = parameters('custom', p).p;
+  const rgba = render(
+    new Uint8Array(W * H * 4),
+    W,
+    H,
+    f,
+    { ...optics, density: Math.max(optics.density, 0.22) },
+    'rim',
+    Math.min(W, H),
+  );
+  return { w: W, h: H, rgba };
+}
+
 export async function lens(ctx, p, preview, source, existing) {
   const doc = app.activeDocument;
   const { width, height } = doc;

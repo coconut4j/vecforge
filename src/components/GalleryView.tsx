@@ -166,7 +166,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <Sparkles size={20} className="text-emerald-300"/>
             <div className="flex-1">
               <div className="font-semibold text-sm">VecForge Studio · 常驻面板版（UXP）</div>
-              <div className="text-xs mt-1 text-zinc-300">液态玻璃实时预览、拖拽定位与缩放平移 · 停靠在 Photoshop 面板里，加载一次后常驻「增效工具」</div>
+              <div className="text-xs mt-1 text-zinc-300">液态玻璃「先外观、后折射」：在画布里拖动 / Ctrl+T 调整磨砂外观，面板调圆角等参数，再一键烘焙折射 · 常驻 Photoshop 面板</div>
               <div className="text-xs mt-1 text-zinc-400">不用 Creative Cloud：解压后把整个文件夹复制到 UXP\Plugins\External，PS 里勾选开发者模式并重启（仅首次）</div>
             </div>
             <span className="text-xs text-emerald-300">下载面板版 ZIP</span><Download size={18} className="text-emerald-300"/>
