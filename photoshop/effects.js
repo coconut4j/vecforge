@@ -118,6 +118,12 @@ export async function apply(ctx, mode, p, preview, inputs) {
     top: Math.max(0, y - (layers && p.lift < 0 ? 0 : extra)),
     bottom: Math.min(doc.height, y + height + (layers && p.lift >= 0 ? 0 : extra)),
   };
+  // Keep the preview framing fixed while dragging the wrap height.
+  if (preview && layers && inputs) {
+    const margin = Math.ceil(height * 1.5) + 2;
+    area.top = Math.max(0, y - margin);
+    area.bottom = Math.min(doc.height, y + height + margin);
+  }
   const { w, h, scale, read } = frame(doc, area, preview);
   if (w * h > 24000000) throw Error('含边距超过 2400 万像素，请缩小选区。');
   let map;

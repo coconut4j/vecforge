@@ -49,13 +49,22 @@ export function layout(mode, p, options, button, render) {
   let fields = [['source', '素材图层']];
   switch (mode) {
     case 1:
-      fields.push(['map', '置换图']);
+      fields = [
+        ['source', '原图 · 需要变形的素材'],
+        ['map', '置换图 · 明暗控制位移'],
+      ];
+      list = [sliders[0], sliders[3]];
+      break;
+    case 0:
+      fields = [['source', '需要波纹的图像']];
       break;
     case 2:
+      fields = [['source', '透明底字形或标志']];
       list = sliders.slice(3);
       extra = options('finish', finishes);
       break;
     case 3:
+      fields = [['source', '文字或图案']];
       list = sliders.slice(0, 3);
       extra = options('style', styles);
       break;
@@ -68,6 +77,7 @@ export function layout(mode, p, options, button, render) {
       note = '新文字放在立绘下方。无选区时隐藏原文字，有选区时保留。';
       break;
     case 5:
+      fields = [['source', '照片或插画']];
       list = screens;
       extra =
         options('pattern', ['平行线', '圆点', '交叉排线']) + options('paper', ['黑线', '白线', '原图色']);

@@ -15,7 +15,43 @@ const bold = 'font-weight:bold;';
 const box = (content, style = '', id = '') =>
   `<div style="${style}"${id ? ' id="' + id + '"' : ''}>${content}</div>`;
 const escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const gestures = [
+  ['amount', '上下拖动调整波纹强度'],
+  ['amount', '上下拖动调整置换强度'],
+  ['angle', '左右拖动改变金属光向'],
+  ['amount', '上下拖动调整文字变形'],
+  ['lift', '上下拖动改变文字弧高'],
+  ['pitch', '上下拖动调整网点间距'],
+  ['sun', '左右拖动改变光源方向'],
+  null,
+  ['angle', '左右拖动改变飞散方向'],
+];
 const presets = {
+  0: [
+    ['涟漪', { amount: 23, cycles: 4 }],
+    ['水波', { amount: 50, cycles: 2 }],
+    ['震荡', { amount: 78, cycles: 7 }],
+  ],
+  1: [
+    ['轻微', { amount: 20 }],
+    ['强烈', { amount: 78 }],
+    ['反向', { amount: -50 }],
+  ],
+  2: [
+    ['薄银', { finish: 0, bevel: 4, contrast: 94 }],
+    ['厚金', { finish: 1, bevel: 16, contrast: 120 }],
+    ['冷钛', { finish: 3, bevel: 9, contrast: 142 }],
+  ],
+  3: [
+    ['飘带', { style: 2, amount: 53, cycles: 2 }],
+    ['上拱', { style: 1, amount: 65 }],
+    ['透视', { style: 4, amount: 48 }],
+  ],
+  5: [
+    ['细线', { pattern: 0, pitch: 6 }],
+    ['漫画点', { pattern: 1, pitch: 12 }],
+    ['交叉线', { pattern: 2, pitch: 9 }],
+  ],
   4: [
     ['轻弧', { lift: 24, lead: 140, squeeze: 6 }],
     ['紧贴轮廓', { lift: 58, lead: 110, curve: 80 }],
@@ -115,6 +151,18 @@ async function workspace(doc, state) {
   const params = () => state.params[mode];
   const isLens = () => mode === 7 && params().shape >= 5;
   const entry = () => isLens() && !state.editing;
+  const selecting = () => !state.editing && mode !== 7;
+  const setters = {};
+  function choose(layer) {
+    if (entry()) return openEditor(layer);
+    if (fields.some(([key]) => key !== picking && refs()[key]?.id === layer.id)) return;
+    state.message = '';
+    state.original = false;
+    refs()[picking] = layer;
+    picking = null;
+    if (selecting() && fields.every(([key]) => refs()[key])) return openEditor();
+    draw();
+  }
   function openEditor(source) {
     state.background = source;
     state.editing = true;
@@ -123,6 +171,11 @@ async function workspace(doc, state) {
     dialog.close();
   }
   function settings() {
+    if (selecting()) {
+      const empty = () => '';
+      const config = layout(mode, params(), empty, empty, empty);
+      return { ...config, head: '', extra: '', list: [] };
+    }
     if (entry()) {
       const active = doc.activeLayers?.length === 1 ? doc.activeLayers[0] : null;
       const current = active && active.kind !== constants.LayerKind.GROUP;
@@ -232,7 +285,7 @@ async function workspace(doc, state) {
   }
   let fields;
   function inputs() {
-    if (state.editing) return { source: state.background };
+    if (isLens()) return { source: state.background };
     const result = {};
     for (const [key, name] of fields) {
       const layer = refs()[key];
@@ -252,6 +305,7 @@ async function workspace(doc, state) {
       el('bar' + key).style.width = ((value - min) / (max - min)) * 100 + '%';
       preview?.update();
     };
+    setters[key] = set;
     const step = (d) =>
       btn(
         (d < 0 ? 'minus' : 'plus') + key,
@@ -297,7 +351,7 @@ async function workspace(doc, state) {
     const { head, extra, list, note, fields: roles } = settings();
     fields = roles;
     const missing = fields.find(([key]) => !refs()[key]);
-    if (!picking) picking = missing?.[0];
+    if (!picking) picking = missing?.[0] || (selecting() ? fields[0][0] : null);
     if (fields.length === 2 && refs()[fields[0][0]] && refs()[fields[0][0]].id === refs()[fields[1][0]]?.id) {
       delete refs()[fields[1][0]];
       picking = fields[1][0];
@@ -378,14 +432,7 @@ async function workspace(doc, state) {
               ) +
               box(used ? '已占用' : current ? '已选择' : '选择  ›', 'color:' + violet + ';margin-left:8px;'),
             () => {
-              if (entry()) return openEditor(layer);
-              if (used) return;
-              state.message = '';
-              state.original = false;
-              refs()[picking] = layer;
-              picking = null;
-
-              draw();
+              choose(layer);
             },
             row +
               card +
@@ -406,6 +453,7 @@ async function workspace(doc, state) {
             box('已选层置顶', small + 'margin-left:10px;', 'hits') +
             (!missing
               ? chip('back', '返回预览', () => {
+                  if (selecting()) return openEditor();
                   picking = null;
                   draw();
                 })
@@ -474,15 +522,72 @@ async function workspace(doc, state) {
         ]);
       }
     }
-    const quick = entry()
-      ? null
-      : (mode === 8 && params().type === 4) || (mode === 7 && params().rim)
+    const gesture = mode === 8 && params().type === 4 ? ['gap', '上下拖动改变轮廓间距'] : gestures[mode];
+    if (ready && gesture && !state.original) {
+      const [key] = gesture;
+      const [, , min, max] = list.find(([k]) => k === key);
+      events.push([
+        'previewImage',
+        (e) => {
+          const start = params()[key],
+            x0 = e.clientX,
+            y0 = e.clientY;
+          const horizontal = key === 'angle' || key === 'sun';
+          drag = (x, y) => setters[key](start + ((horizontal ? x - x0 : y0 - y) * (max - min)) / 300);
+          e.preventDefault?.();
+        },
+        'pointerdown',
+      ]);
+    }
+    const active = doc.activeLayers?.length === 1 ? doc.activeLayers[0] : null;
+    const shortcut =
+      selecting() &&
+      active &&
+      active.kind !== constants.LayerKind.GROUP &&
+      !fields.some(([key]) => key !== picking && refs()[key]?.id === active.id)
+        ? chip('current', '用当前层 · ' + escape(active.name), () => choose(active), true)
+        : '';
+    const pair =
+      selecting() && fields.length === 2 && doc.activeLayers?.length === 2
+        ? items.filter((item) => item.selected)
+        : [];
+    const usePair =
+      pair.length === 2
+        ? chip(
+            'usePair',
+            '用 PS 已选两层 · 按从上到下顺序',
+            () => {
+              fields.forEach(([key], i) => {
+                refs()[key] = pair[i].layer;
+              });
+              openEditor();
+            },
+            true,
+          )
+        : '';
+    const swap =
+      fields.length === 2 && ready
+        ? chip('swap', '互换两层', () => {
+            const [[a], [b]] = fields;
+            const pair = refs();
+            [pair[a], pair[b]] = [pair[b], pair[a]];
+            state.original = false;
+            draw();
+          })
+        : '';
+    const quick =
+      entry() || selecting()
         ? null
-        : presets[mode];
+        : (mode === 8 && params().type === 4) || (mode === 7 && params().rim)
+          ? null
+          : presets[mode];
     const right =
       box(
-        box(entry() ? '背景来源' : '效果设置', bold + grow + 'font-size:15px;') +
-          (entry()
+        box(
+          entry() ? '背景来源' : selecting() ? '需要 ' + fields.length + ' 个图层' : '效果设置',
+          bold + grow + 'font-size:15px;',
+        ) +
+          (entry() || selecting()
             ? ''
             : btn(
                 'reset',
@@ -498,6 +603,16 @@ async function workspace(doc, state) {
       ) +
       head +
       slots +
+      swap +
+      (selecting()
+        ? label('当前步骤 · ' + target[1]) +
+          shortcut +
+          usePair +
+          box(
+            '从列表中选择，选齐后自动打开预览。' + (fields.length === 2 ? '选反了可以在预览中互换。' : ''),
+            small + 'line-height:18px;margin-top:10px;',
+          )
+        : '') +
       (quick
         ? label('快速预设') +
           group(
@@ -509,7 +624,9 @@ async function workspace(doc, state) {
             ),
           )
         : '') +
-      (entry() ? '' : label(list.length > 4 ? '精细调整   ·   向下滚动查看更多' : '精细调整')) +
+      (entry() || selecting()
+        ? ''
+        : label(list.length > 4 ? '精细调整   ·   向下滚动查看更多' : '精细调整')) +
       extra +
       list.map(range).join('');
     const top = box(
@@ -544,7 +661,9 @@ async function workspace(doc, state) {
                   ? params().zoom
                     ? '局部放大 · 返回全图可拖动定位。'
                     : '直接拖动玻璃或点击画面定位。右侧输入宽高，放大可查看折射细节。'
-                  : guides[mode],
+                  : ready && gesture
+                    ? gesture[1] + '。' + guides[mode]
+                    : guides[mode],
               small + 'line-height:17px;margin:6px 0 12px;min-height:34px;',
             ) +
             stage,
@@ -565,14 +684,15 @@ async function workspace(doc, state) {
         ) + box(note, small + 'margin-top:5px;'),
         grow,
       ) +
-        (entry()
+        (entry() || selecting()
           ? ''
           : state.editing
             ? btn(
                 'return',
-                '换背景',
+                isLens() ? '换背景' : '返回选层',
                 () => {
                   state.editing = false;
+                  state.original = false;
                   request = { transition: true };
                   dialog.close();
                 },
@@ -587,7 +707,18 @@ async function workspace(doc, state) {
                 },
                 'padding:10px;margin-right:9px;color:' + muted + ';',
               )) +
-        (entry()
+        (state.editing && !isLens()
+          ? btn(
+              'repeat',
+              state.repeat ? '✓ 保存后继续' : '○ 保存后继续',
+              () => {
+                state.repeat = !state.repeat;
+                draw();
+              },
+              small + 'padding:10px;',
+            )
+          : '') +
+        (entry() || selecting()
           ? ''
           : btn(
               'apply',
@@ -731,7 +862,11 @@ export async function openStudio() {
           },
           { commandName: 'VecForge · ' + titles[job.mode] },
         );
-        if (state.editing || !state.keep) return;
+        if (state.editing) {
+          if (!state.repeat || job.mode === 7) return;
+          state.editing = false;
+          state.refs[job.mode] = {};
+        } else if (!state.keep) return;
         state.message = done ? '已生成「' + titles[job.mode] + '」 · 可继续选择效果' : '已取消生成';
         state.original = false;
       } catch (e) {

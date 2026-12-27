@@ -62,9 +62,7 @@ const ps = {
     putPixels: ({ imageData }) => assert.ok(imageData.data.some((v, i) => i % 4 === 3 && v)),
   },
 };
-let elements,
-  round = 0,
-  failure;
+let elements, scenario, failure;
 const click = (id) => {
   assert.ok(elements[id]?.click, id);
   elements[id].click();
@@ -85,7 +83,9 @@ function createElement() {
   let closed = false;
   return {
     style: {},
-    addEventListener() {},
+    addEventListener(key, fn) {
+      this[key] = fn;
+    },
     close() {
       closed = true;
     },
@@ -104,75 +104,86 @@ function createElement() {
     },
     async showModal() {
       try {
-        if (round === 0 && elements.visible) {
-          click('visible');
-          return;
-        }
-        if (round === 4 && elements.current) {
+        if (elements.visible) {
+          if (scenario === 'visible' || scenario === 'current') {
+            click(scenario);
+            return;
+          }
+          if (scenario === 'custom') {
+            click('preset3');
+            click('choose1');
+            click('choose2');
+            await preview();
+            click('continue');
+            click('apply');
+            return;
+          }
+          click('tab' + scenario);
+          assert.ok(!elements.apply);
+          if (scenario === 4) {
+            elements.search.input({ target: { value: '#309' } });
+            assert.equal(elements.choose212.style.display, 'flex');
+            assert.equal(elements.choose0.style.display, 'none');
+            elements.search.input({ target: { value: '' } });
+          }
+          if (scenario === 6) {
+            click('usePair');
+            assert.ok(closed);
+            return;
+          }
           click('current');
+          if ([1, 4, 6].includes(scenario)) {
+            assert.ok(!closed);
+            click('choose0');
+            assert.ok(!closed);
+            click(scenario === 4 ? 'choose1' : 'choose2');
+          }
+          assert.ok(closed);
           return;
         }
-        round++;
-        if (round === 1) {
-          await preview();
-          assert.ok(!elements.choose0);
+        await preview();
+        if (scenario === 'visible') {
           elements.pxWidth.input({ target: { value: '80' } });
           elements.pxHeight.input({ target: { value: '40' } });
           elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 240, height: 180 });
           elements.previewImage.pointerdown({ clientX: 60, clientY: 50 });
           click('zoom');
           await preview();
-        } else if (round === 2) {
-          assert.deepEqual({ ...crop }, { left: 6, top: 16, right: 114, bottom: 84 });
-          click('tab4');
-          elements.search.input({ target: { value: '#309' } });
-          assert.equal(elements.choose212.style.display, 'flex');
-          assert.equal(elements.choose0.style.display, 'none');
-          click('apply');
-          assert.ok(!closed);
-          for (const i of [0, 1, 2, 3, 5, 6]) {
-            click('tab' + i);
-            click('choose0');
-            if (i === 1 || i === 6) click('choose2');
-            await preview();
-          }
-          click('tab4');
-          click('choose0');
-          click('choose0');
-          assert.ok(!elements.previewImage);
-          click('choose1');
-          await preview();
-          click('quick0');
-          click('pluslift');
-          assert.equal(elements.numlift.textContent, '25');
-          click('compare');
-          await preview();
-          click('compare');
-          click('picksource');
-          click('choose1');
-          await preview();
-        } else if (round === 3) {
-          click('tab7');
-          click('preset3');
-          click('choose1');
-          click('choose2');
-          await preview();
-        } else if (round === 4) {
-          click('tab8');
-          click('choose0');
-          await preview();
-          for (let i = 1; i < 5; i++) {
-            click('type' + i);
-            await preview();
-          }
-          click('type0');
-          click('continue');
-        } else if (round === 5) {
+        } else if (scenario === 'current') {
           click('preset1');
           await preview();
           click('preset2');
           await preview();
-        } else throw Error('unexpected reopen');
+        } else {
+          assert.ok(!elements.tab7);
+          if ([1, 4, 6].includes(scenario)) {
+            click('swap');
+            click('swap');
+            await preview();
+          }
+          if (scenario === 4) {
+            click('quick0');
+            click('pluslift');
+            assert.equal(elements.numlift.textContent, '25');
+            elements.previewImage.pointerdown({ clientX: 100, clientY: 100 });
+            this.pointermove({ clientX: 100, clientY: 75 });
+            this.pointerup();
+            assert.equal(elements.numlift.textContent, '50');
+            click('compare');
+            await preview();
+            click('compare');
+            click('picksource');
+            click('choose1');
+            await preview();
+          }
+          if (scenario === 8) {
+            for (let i = 1; i < 5; i++) {
+              click('type' + i);
+              await preview();
+            }
+            click('type0');
+          }
+        }
         click('apply');
         assert.ok(closed);
       } catch (e) {
@@ -192,21 +203,30 @@ const run = () =>
     clearTimeout,
     document: { body, createElement, getElementById: (id) => elements?.[id] },
   });
-await run();
-if (failure) throw failure;
-await run();
-if (failure) throw failure;
-doc.activeLayers = [layers[2]];
-await run();
-if (failure) throw failure;
+for (scenario of ['visible', 0, 1, 2, 3, 4, 5, 6, 8, 'custom', 'current']) {
+  doc.activeLayers =
+    scenario === 6 ? [layers[2], layers[0]] : [scenario === 'current' ? layers[2] : layers[0]];
+  layers[0].visible = true;
+  await run();
+  if (failure) throw failure;
+  if (scenario === 'visible') assert.deepEqual({ ...crop }, { left: 6, top: 16, right: 114, bottom: 84 });
+}
 assert.deepEqual(errors, []);
 assert.deepEqual(writes, [
   ['VecForge · 液态玻璃 80 × 40', 1, 'above'],
-  ['VecForge · 立绘绕字', 1, 'below'],
+  ...[
+    '水波置换',
+    'MAP 图层置换',
+    '液态金属',
+    '动态文字',
+    '立绘绕字',
+    '线描与网点',
+    '人物与背景 · 综合',
+    '定向破碎 · 合成',
+  ].map((title, i) => ['VecForge · ' + title, 1, i === 4 ? 'below' : 'above']),
   ['VecForge · 液态玻璃', 2, 'above'],
-  ['VecForge · 定向破碎 · 合成', 1, 'above'],
   ['VecForge · 液态玻璃 108 × 58', 3, 'above'],
 ]);
 console.log(
-  'Offline Studio passed: role selection, presets, comparison, wrap, glass, five burst previews and repeat generation',
+  'Offline Studio: 213 layers, current layer, role swap, drag, independent previews and save placement for all nine effects passed',
 );
