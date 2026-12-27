@@ -13,7 +13,7 @@ const layers = ['立绘', '<标题>', '背景'].map((name, i) => ({
 layers.push(
   ...Array.from({ length: 210 }, (_, i) => ({ name: '图层' + i, id: 100 + i, visible: true, bounds })),
 );
-let crop;
+let crop, offsetOutput;
 const writes = [],
   errors = [];
 const doc = {
@@ -40,6 +40,9 @@ const ps = {
   imaging: {
     getPixels({ layerID, sourceBounds: b }) {
       if (layerID == null) crop = b;
+      if (scenario === 'offset' && layerID === 3) {
+        assert.ok(b.right - b.left < 500 && b.bottom - b.top < 500);
+      }
       const width = b.right - b.left,
         height = b.bottom - b.top;
       const data = new Uint8Array(width * height * 4);
@@ -47,6 +50,9 @@ const ps = {
         for (let x = b.left; x < b.right; x++) {
           if (layerID === 1 && (x < 90 || x > 150)) continue;
           if (layerID === 2 && (y < 70 || y >= 104)) continue;
+          if (scenario === 'offset' && layerID === 3) {
+            if (x < 760 || x >= 960 || y < 5600 || y >= 5700 || (x >= 877 && x < 895)) continue;
+          }
           data.set([x, y, 140, 255], 4 * ((y - b.top) * width + x - b.left));
         }
       return {
@@ -59,7 +65,10 @@ const ps = {
       assert.ok(imageData.data.some(Boolean));
       return 'mock';
     },
-    putPixels: ({ imageData }) => assert.ok(imageData.data.some((v, i) => i % 4 === 3 && v)),
+    putPixels: ({ imageData, targetBounds }) => {
+      if (scenario === 'offset') offsetOutput = { ...targetBounds, ...imageData };
+      assert.ok(imageData.data.some((v, i) => i % 4 === 3 && v));
+    },
   },
 };
 let elements, scenario, failure;
@@ -105,6 +114,10 @@ function createElement() {
     async showModal() {
       try {
         if (elements.visible) {
+          if (scenario === 'offset') {
+            click('current');
+            return;
+          }
           if (scenario === 'visible' || scenario === 'current') {
             click(scenario);
             return;
@@ -142,7 +155,15 @@ function createElement() {
           return;
         }
         await preview();
-        if (scenario === 'visible') {
+        if (scenario === 'offset') {
+          assert.match(elements.previewStatus.textContent, /224 × 124/);
+          click('zoom');
+          await preview();
+          elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 122, height: 64 });
+          elements.previewImage.pointerdown({ clientX: 61, clientY: 32 });
+          this.pointermove({ clientX: 71, clientY: 32 });
+          this.pointerup();
+        } else if (scenario === 'visible') {
           elements.pxWidth.input({ target: { value: '80' } });
           elements.pxHeight.input({ target: { value: '40' } });
           elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 240, height: 180 });
@@ -211,7 +232,18 @@ for (scenario of ['visible', 0, 1, 2, 3, 4, 5, 6, 8, 'custom', 'current']) {
   if (failure) throw failure;
   if (scenario === 'visible') assert.deepEqual({ ...crop }, { left: 6, top: 16, right: 114, bottom: 84 });
 }
+scenario = 'offset';
+doc.width = 24000;
+doc.height = 9600;
+layers[2].bounds = { left: 760, top: 5600, right: 960, bottom: 5700 };
+await run();
+if (failure) throw failure;
 assert.deepEqual(errors, []);
+assert.equal(offsetOutput.left, 813);
+assert.equal(offsetOutput.top, 5622);
+const alpha =
+  offsetOutput.data[4 * ((5650 - offsetOutput.top) * offsetOutput.width + 885 - offsetOutput.left) + 3];
+assert.ok(alpha > 0 && alpha < 100, 'transparent gap must retain translucent glass');
 assert.deepEqual(writes, [
   ['VecForge · 液态玻璃 80 × 40', 1, 'above'],
   ...[
@@ -226,7 +258,8 @@ assert.deepEqual(writes, [
   ].map((title, i) => ['VecForge · ' + title, 1, i === 4 ? 'below' : 'above']),
   ['VecForge · 液态玻璃', 2, 'above'],
   ['VecForge · 液态玻璃 108 × 58', 3, 'above'],
+  ['VecForge · 液态玻璃 90 × 32', 3, 'above'],
 ]);
 console.log(
-  'Offline Studio: 213 layers, current layer, role swap, drag, independent previews and save placement for all nine effects passed',
+  'Offline Studio: 24k offset layer, alpha, zoomed drag, 213 layers, current layer, role swap, drag, independent previews and save placement for all nine effects passed',
 );

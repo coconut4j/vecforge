@@ -35,7 +35,7 @@ function region(doc, shape, pass, p, silhouette) {
   return { ...area, scale };
 }
 
-export async function readPixels(doc, selection, area, layerID, allowFull = false) {
+export async function readPixels(doc, selection, area, layerID, allowFull = false, preserveAlpha = false) {
   const { left: x0, top: y0, right, bottom } = area;
   const w = right - x0,
     h = bottom - y0;
@@ -47,7 +47,7 @@ export async function readPixels(doc, selection, area, layerID, allowFull = fals
         colorSpace: 'RGB',
         colorProfile: sRGB,
         componentSize: 8,
-        ...(layerID == null ? { applyAlpha: true } : { layerID, applyAlpha: false }),
+        ...(layerID == null ? { applyAlpha: !preserveAlpha } : { layerID, applyAlpha: false }),
       });
   const image = result.imageData;
   if (!image) throw Error(selection ? '请先建立选区。' : '文档没有可读取的像素。');
@@ -60,7 +60,7 @@ export async function readPixels(doc, selection, area, layerID, allowFull = fals
     const out = new Uint8Array(w * h * (selection ? 1 : 4));
     let inside = false,
       outside = width * height < w * h;
-    if (!selection && layerID == null) out.fill(255);
+    if (!selection && layerID == null && !preserveAlpha) out.fill(255);
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * n,

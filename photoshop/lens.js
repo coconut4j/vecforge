@@ -9,6 +9,97 @@ export function position(p, doc, x = p.cx, y = p.cy) {
   p.cy = limit(y, p.pxHeight, doc.height);
 }
 
+export function canvas(doc) {
+  return { left: 0, top: 0, right: doc.width, bottom: doc.height };
+}
+export function surround(doc, box, margin = 0.12) {
+  const pad = Math.ceil(Math.min(box.right - box.left, box.bottom - box.top) * margin);
+  return {
+    left: Math.max(0, Math.floor(box.left) - pad),
+    top: Math.max(0, Math.floor(box.top) - pad),
+    right: Math.min(doc.width, Math.ceil(box.right) + pad),
+    bottom: Math.min(doc.height, Math.ceil(box.bottom) + pad),
+  };
+}
+const composite = (area) => ({ composite: true, id: 'visible', bounds: area });
+
+// A transparent smart object can report the full canvas as its bounds.
+// Refine the viewport from a bounded alpha thumbnail, never a full-size scan.
+export async function focusBounds(doc, source) {
+  const area = surround(doc, source?.boundsNoEffects || source?.bounds || canvas(doc), 0);
+  const selection = doc.selection?.bounds;
+  if (selection) {
+    const overlap = {
+      left: Math.max(area.left, selection.left),
+      top: Math.max(area.top, selection.top),
+      right: Math.min(area.right, selection.right),
+      bottom: Math.min(area.bottom, selection.bottom),
+    };
+    if (overlap.right > overlap.left && overlap.bottom > overlap.top)
+      Object.assign(area, surround(doc, overlap, 0));
+  }
+  const width = area.right - area.left,
+    height = area.bottom - area.top;
+  if (width <= 0 || height <= 0) throw Error('这个图层在画布内没有内容，请换一个背景。');
+  const { w, h, read } = frame(doc, area, { cache: new Map() });
+  const data = await read(source || composite(area));
+  let l = w,
+    t = h,
+    r = 0,
+    b = 0;
+  for (let i = 0; i < w * h; i++) {
+    if (!data[i * 4 + 3]) continue;
+    const x = i % w,
+      y = Math.floor(i / w);
+    l = Math.min(l, x);
+    t = Math.min(t, y);
+    r = Math.max(r, x + 1);
+    b = Math.max(b, y + 1);
+  }
+  if (!r) throw Error('没有找到可见像素，请换一个背景。');
+  const content = {
+    left: area.left + Math.floor((l * width) / w),
+    top: area.top + Math.floor((t * height) / h),
+    right: area.left + Math.ceil((r * width) / w),
+    bottom: area.top + Math.ceil((b * height) / h),
+  };
+  // For hollow or disconnected artwork the bounding box centre may be empty.
+  const cx = (content.left + content.right) / 2,
+    cy = (content.top + content.bottom) / 2;
+  let nearest = Infinity;
+  for (let y = t; y < b; y++)
+    for (let x = l; x < r; x++) {
+      if (!data[4 * (y * w + x) + 3]) continue;
+      const px = area.left + ((x + 0.5) * width) / w,
+        py = area.top + ((y + 0.5) * height) / h;
+      const d = (px - cx) ** 2 + (py - cy) ** 2;
+      if (d < nearest) {
+        nearest = d;
+        content.cx = px;
+        content.cy = py;
+      }
+    }
+  if (nearest <= ((width / w) ** 2 + (height / h) ** 2) / 4) {
+    content.cx = cx;
+    content.cy = cy;
+  }
+  return content;
+}
+export function lensBox(p) {
+  return {
+    left: p.cx - p.pxWidth / 2,
+    top: p.cy - p.pxHeight / 2,
+    right: p.cx + p.pxWidth / 2,
+    bottom: p.cy + p.pxHeight / 2,
+  };
+}
+export function pointInView(rect, area, x, y) {
+  return [
+    area.left + ((x - rect.left) * (area.right - area.left)) / rect.width,
+    area.top + ((y - rect.top) * (area.bottom - area.top)) / rect.height,
+  ];
+}
+
 // Distances in preview/output pixels. Pixel centres keep odd widths aligned.
 function lensField(w, h, cx, cy, a, b, p) {
   const f = new Float32Array(w * h);
@@ -49,25 +140,27 @@ export async function lens(ctx, p, preview, source) {
     right: Math.min(width, p.cx + W / 2 + pad),
     bottom: Math.min(height, p.cy + H / 2 + pad),
   };
-  const area = preview && !p.zoom ? { left: 0, top: 0, right: width, bottom: height } : local;
+  const area = preview ? p.view : local;
   const { w, h, read } = frame(doc, area, preview);
   if (w * h > 24000000) throw Error('玻璃和折射边距超过 2400 万像素，请缩小尺寸。');
   const src = preview
-    ? await read(source || { composite: true, id: 'visible', bounds: area })
-    : await readPixels(doc, false, area, source?.id);
-  if (source) {
-    for (let k = 0; k < src.length; k += 4) {
-      const a = src[k + 3] / 255;
-      for (let c = 0; c < 3; c++) src[k + c] = Math.round(src[k + c] * a + 255 * (1 - a));
-      src[k + 3] = 255;
-    }
-  }
+    ? await read(source || composite(area))
+    : await readPixels(doc, false, area, source?.id, false, true);
   if (preview?.original) return { w, h, pixels: src };
   const sx = w / (area.right - area.left),
     sy = h / (area.bottom - area.top);
   const f = lensField(w, h, (p.cx - area.left) * sx, (p.cy - area.top) * sy, (W * sx) / 2, (H * sy) / 2, p);
-  const rgba = render(src, w, h, f, optics, 'layer', Math.min(W * sx, H * sy));
-  if (preview) return { w, h, pixels: src, front: rgba };
+  let overlap = false;
+  for (let i = 0; i < f.length; i++) {
+    if (f[i] > -0.5 && src[4 * i + 3]) {
+      overlap = true;
+      break;
+    }
+  }
+  const warning = '玻璃没有覆盖素材。点击「回到素材」或拖到有内容的位置。';
+  if (!overlap && !preview) throw Error(warning);
+  const rgba = render(src, w, h, f, optics, 'layer', Math.min(W * sx, H * sy), true);
+  if (preview) return { w, h, pixels: src, front: rgba, message: overlap ? '' : warning };
   if (ctx.isCancelled) return;
   const top = doc.layers[0];
   await writePixels(ctx, doc, area, rgba, 'VecForge · 液态玻璃 ' + W + ' × ' + H, async (output) => {

@@ -111,6 +111,7 @@ export function render(
   p: Optics,
   pass: Pass,
   scale = Math.min(w, h),
+  preserveAlpha = false,
 ) {
   const pixels = w * h,
     out = new Uint8ClampedArray(pixels * 4);
@@ -121,12 +122,19 @@ export function render(
   const tint = [1, 3, 5].map((i) => parseInt(p.tint.slice(i, i + 2), 16));
   const offsetX = Math.round(lx * scale * 0.022),
     offsetY = Math.round(ly * scale * 0.022);
-  const bg = p.frost > 0 && (pass === 'composite' || pass === 'layer') ? src.slice() : src;
+  // Filter premultiplied colour and coverage together at transparent edges.
+  const transparent = preserveAlpha && pass === 'layer';
+  const bg = transparent || (p.frost > 0 && (pass === 'composite' || pass === 'layer')) ? src.slice() : src;
+  if (transparent)
+    for (let k = 0; k < bg.length; k += 4) {
+      const opacity = bg[k + 3] / 255;
+      for (let c = 0; c < 3; c++) bg[k + c] = Math.round(bg[k + c] * opacity);
+    }
   const blur = Math.round(p.frost * scale);
   if (blur && (pass === 'composite' || pass === 'layer')) {
     const channel = new Float32Array(pixels);
-    for (let c = 0; c < 3; c++) {
-      for (let i = 0; i < pixels; i++) channel[i] = src[4 * i + c];
+    for (let c = 0; c < (transparent ? 4 : 3); c++) {
+      for (let i = 0; i < pixels; i++) channel[i] = bg[4 * i + c];
       smooth(channel, w, h, blur);
       smooth(channel, w, h, blur);
       for (let i = 0; i < pixels; i++) bg[4 * i + c] = channel[i];
@@ -140,9 +148,7 @@ export function render(
       a = clip(d + 0.5);
     const shadow =
       p.shadow *
-      Math.exp(
-        Math.min(0, f[clip(y + offsetY, h - 1) * w + clip(x + offsetX, w - 1)]) / (scale * 0.032),
-      ) *
+      Math.exp(Math.min(0, f[clip(y + offsetY, h - 1) * w + clip(x + offsetX, w - 1)]) / (scale * 0.032)) *
       (1 - a);
     if (pass === 'shadow') {
       out[k + 3] = 255 * shadow;
@@ -182,6 +188,23 @@ export function render(
     );
     const shade = 0.36 * t * t,
       alpha = 1 - (1 - shade) * (1 - p.density) * (1 - shine);
+    let coverage = 1;
+    if (transparent) {
+      const u = clip(x - nx * shift, w - 1),
+        v = clip(y - ny * shift, h - 1);
+      const X = Math.floor(u),
+        Y = Math.floor(v),
+        dx = u - X,
+        dy = v - Y;
+      const l = (Y * w + X) * 4 + 3,
+        right = X < w - 1 ? 4 : 0,
+        down = Y < h - 1 ? 4 * w : 0;
+      coverage =
+        (((1 - dx) * bg[l] + dx * bg[l + right]) * (1 - dy) +
+          ((1 - dx) * bg[l + down] + dx * bg[l + down + right]) * dy) /
+        255;
+    }
+    const layerAlpha = (alpha + (1 - alpha) * coverage) * a + shadow;
     for (let c = 0; c < 3; c++) {
       const coat = tint[c] * p.density * (1 - shine) + 255 * shine;
       if (pass === 'rim') {
@@ -203,9 +226,11 @@ export function render(
         ((1 - dx) * bg[l + down] + dx * bg[l + down + right]) * dy;
       const glass = sample * (1 - alpha) + coat;
       out[k + c] =
-        pass === 'layer' ? (glass * a) / (a + shadow) : glass * a + src[k + c] * (1 - a - shadow);
+        pass === 'layer'
+          ? (glass * a) / Math.max(1e-8, layerAlpha)
+          : glass * a + src[k + c] * (1 - a - shadow);
     }
-    out[k + 3] = pass === 'rim' ? 255 * alpha * a : pass === 'layer' ? 255 * (a + shadow) : 255;
+    out[k + 3] = pass === 'rim' ? 255 * alpha * a : pass === 'layer' ? 255 * layerAlpha : 255;
   }
   return out;
 }

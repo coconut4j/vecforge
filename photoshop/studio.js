@@ -1,4 +1,4 @@
-import { position } from './lens';
+import { position, canvas, focusBounds, lensBox, pointInView, surround } from './lens';
 import { glassSliders, defaults, titles, layout, processEffect } from './studio-model';
 import { livePreview, layerIcon } from './preview';
 const { app, core, constants } = require('photoshop');
@@ -86,15 +86,19 @@ function layersOf(layers, path = '', out = []) {
   }
   return out;
 }
-function lensDefaults(doc) {
+function lensDefaults(doc, focus = canvas(doc)) {
+  const width = focus.right - focus.left,
+    height = focus.bottom - focus.top;
   const p = {
     ...defaults(7),
     shape: 5,
-    pxWidth: Math.max(1, Math.round(doc.width * 0.45)),
-    pxHeight: Math.max(1, Math.round(doc.height * 0.32)),
+    pxWidth: Math.max(1, Math.round(width * 0.45)),
+    pxHeight: Math.max(1, Math.round(height * 0.32)),
     roundness: 0,
+    view: surround(doc, focus),
+    viewMode: 'focus',
   };
-  position(p, doc, doc.width / 2, doc.height / 2);
+  position(p, doc, focus.cx ?? focus.left + width / 2, focus.cy ?? focus.top + height / 2);
   return p;
 }
 async function workspace(doc, state) {
@@ -164,6 +168,7 @@ async function workspace(doc, state) {
     draw();
   }
   function openEditor(source) {
+    state.message = '';
     state.background = source;
     state.editing = true;
     state.original = false;
@@ -210,7 +215,7 @@ async function workspace(doc, state) {
                   () => {
                     p.shape = i === 3 ? 0 : i + 5;
                     p.roundness = i === 0 ? 0 : 45;
-                    p.zoom = false;
+
                     state.original = false;
                     picking = null;
                     draw();
@@ -229,7 +234,18 @@ async function workspace(doc, state) {
           key,
           (e) => {
             p[key] = Number(e.target.value);
-            if (p.pxWidth > 0 && p.pxHeight > 0) position(p, doc);
+            if (p.pxWidth > 0 && p.pxHeight > 0 && p.pxWidth <= doc.width && p.pxHeight <= doc.height) {
+              position(p, doc);
+              const b = lensBox(p);
+              if (
+                b.left < p.view.left ||
+                b.right > p.view.right ||
+                b.top < p.view.top ||
+                b.bottom > p.view.bottom
+              ) {
+                p.view = surround(doc, b, 0.35);
+              }
+            }
             preview?.update();
           },
           'input',
@@ -469,15 +485,29 @@ async function workspace(doc, state) {
             grow + bold + 'height:20px;overflow:hidden;',
           ) +
             (isLens()
-              ? chip(
-                  'zoom',
-                  params().zoom ? '返回全图' : '放大看细节',
-                  () => {
-                    params().zoom = !params().zoom;
-                    draw();
-                  },
-                  params().zoom,
-                )
+              ? [
+                  ['focus', '回到素材'],
+                  ['full', '全图'],
+                  ['zoom', '玻璃特写'],
+                ]
+                  .map(([id, name]) =>
+                    chip(
+                      id,
+                      name,
+                      () => {
+                        const p = params();
+                        p.viewMode = id;
+                        if (id === 'focus') {
+                          position(p, doc, state.focus.cx, state.focus.cy);
+                          p.view = surround(doc, state.focus);
+                        } else p.view = id === 'full' ? canvas(doc) : surround(doc, lensBox(p), 0.5);
+                        state.original = false;
+                        draw();
+                      },
+                      params().viewMode === id,
+                    ),
+                  )
+                  .join('')
               : '') +
             chip(
               'compare',
@@ -491,28 +521,23 @@ async function workspace(doc, state) {
           row,
         ) +
         box(
-          '<img id="previewImage" style="display:none"/>',
+          '<img id="previewImage" style="display:none;cursor:move"/>',
           center + card + 'height:314px;background-color:#111116;margin:8px 0;',
         ) +
         box('正在渲染…', small, 'previewStatus');
-      if (isLens() && !params().zoom && !state.original) {
+      if (isLens() && !state.original) {
         events.push([
           'previewImage',
           (e) => {
             const r = el('previewImage').getBoundingClientRect();
             const p = params();
-            const x = ((e.clientX - r.left) * doc.width) / r.width,
-              y = ((e.clientY - r.top) * doc.height) / r.height;
+            const [x, y] = pointInView(r, p.view, e.clientX, e.clientY);
             const inside = Math.abs(x - p.cx) <= p.pxWidth / 2 && Math.abs(y - p.cy) <= p.pxHeight / 2;
             const dx = inside ? p.cx - x : 0,
               dy = inside ? p.cy - y : 0;
             drag = (a, b) => {
-              position(
-                p,
-                doc,
-                ((a - r.left) * doc.width) / r.width + dx,
-                ((b - r.top) * doc.height) / r.height + dy,
-              );
+              const [x, y] = pointInView(r, p.view, a, b);
+              position(p, doc, x + dx, y + dy);
               preview.update();
             };
             drag(e.clientX, e.clientY);
@@ -593,7 +618,7 @@ async function workspace(doc, state) {
                 'reset',
                 '重置参数',
                 () => {
-                  state.params[mode] = mode === 7 ? lensDefaults(doc) : defaults(mode);
+                  state.params[mode] = mode === 7 ? lensDefaults(doc, state.focus) : defaults(mode);
                   picking = null;
                   draw();
                 },
@@ -658,9 +683,7 @@ async function workspace(doc, state) {
               entry()
                 ? '点选下方图层，或在右侧直接使用当前层或整个可见画面。'
                 : isLens()
-                  ? params().zoom
-                    ? '局部放大 · 返回全图可拖动定位。'
-                    : '直接拖动玻璃或点击画面定位。右侧输入宽高，放大可查看折射细节。'
+                  ? '拖动玻璃或点按定位。棋盘格表示透明区域。切换全图或特写后也可拖动。'
                   : ready && gesture
                     ? gesture[1] + '。' + guides[mode]
                     : guides[mode],
@@ -852,7 +875,18 @@ export async function openStudio() {
     do {
       const job = await workspace(doc, state);
       if (!job) return;
-      if (job.transition) continue;
+      if (job.transition) {
+        if (state.editing && state.mode === 7) {
+          try {
+            state.focus = await focusBounds(doc, state.background);
+            state.params[7] = lensDefaults(doc, state.focus);
+          } catch (e) {
+            state.editing = false;
+            state.message = e.message;
+          }
+        }
+        continue;
+      }
       try {
         const done = await core.executeAsModal(
           async (ctx) => {
