@@ -30,14 +30,34 @@ export function resize(p, start, doc, dir, dx, dy, shift) {
 
 export function zoomView(doc, view, rect, x, y, factor) {
   const [u, v] = pointInView(rect, view, x, y);
-  const axis = (size, lo, hi, anchor) => {
-    const span = clamp(Math.round((hi - lo) * factor), Math.min(size, 8), size);
+  const axis = (size, lo, hi, anchor, pixels) => {
+    // Zoom out to a quarter of the fitted view, zoom in to 800% actual pixels.
+    const min = Math.max(1, Math.round(pixels / 8));
+    const span = clamp(Math.round((hi - lo) * factor), min, Math.max(min, Math.round(size / 0.25)));
+    if (span >= size) {
+      const left = Math.round((size - span) / 2);
+      return [left, left + span];
+    }
     const left = clamp(Math.round(anchor - ((anchor - lo) * span) / (hi - lo)), 0, size - span);
     return [left, left + span];
   };
-  const [left, right] = axis(doc.width, view.left, view.right, u);
-  const [top, bottom] = axis(doc.height, view.top, view.bottom, v);
+  const [left, right] = axis(doc.width, view.left, view.right, u, rect.width);
+  const [top, bottom] = axis(doc.height, view.top, view.bottom, v, rect.height);
   return { left, top, right, bottom };
+}
+
+// Drag the image under a fixed pointer (Space + drag / middle mouse), like the
+// hand tool in Photoshop. Views larger than the canvas stay centred.
+export function panView(doc, view, rect, dx, dy) {
+  const spanX = view.right - view.left,
+    spanY = view.bottom - view.top;
+  const place = (size, lo, span, shift, pixels) =>
+    span >= size
+      ? Math.round((size - span) / 2)
+      : clamp(Math.round(lo - (shift * span) / pixels), 0, size - span);
+  const left = place(doc.width, view.left, spanX, dx, rect.width);
+  const top = place(doc.height, view.top, spanY, dy, rect.height);
+  return { left, top, right: left + spanX, bottom: top + spanY };
 }
 
 const edgeStyle =

@@ -100,6 +100,7 @@ const ps = {
   },
 };
 let elements, scenario, failure;
+const documentEvents = {};
 const click = (id) => {
   assert.ok(elements[id]?.click, id);
   elements[id].click();
@@ -114,6 +115,17 @@ const body = {
   },
   removeChild(d) {
     d.parentNode = null;
+  },
+};
+const documentMock = {
+  body,
+  createElement,
+  getElementById: (id) => elements?.[id],
+  addEventListener(type, fn) {
+    documentEvents[type] = fn;
+  },
+  removeEventListener(type) {
+    delete documentEvents[type];
   },
 };
 function createElement() {
@@ -149,6 +161,10 @@ function createElement() {
           }
           if (scenario === 'offset') {
             click('current');
+            return;
+          }
+          if (scenario === 'interact') {
+            click('visible');
             return;
           }
           if (scenario === 'visible' || scenario === 'current') {
@@ -201,7 +217,7 @@ function createElement() {
           return;
         }
         if (scenario === 'offset') {
-          assert.match(elements.previewStatus.textContent, /224 × 124/);
+          assert.match(elements.previewStatus.textContent, /216 × 116/);
           click('zoom');
           await preview();
           elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 122, height: 64 });
@@ -211,14 +227,17 @@ function createElement() {
         } else if (scenario === 'visible') {
           click('preset1');
           await preview();
+          elements.pxWidth.blur();
+          assert.equal(elements.pxWidth.value, '72', 'smaller default glass');
+          assert.equal(elements.pxHeight.value, '36', 'smaller default glass');
           elements.pxWidth.input({ target: { value: '80' } });
           elements.pxHeight.input({ target: { value: '40' } });
-          elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 240, height: 180 });
+          elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 268, height: 208 });
           click('hideHandles');
           assert.ok(!elements.gripnw);
           click('hideHandles');
           await preview();
-          elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 240, height: 180 });
+          elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 268, height: 208 });
           const geometry = () =>
             ['posX', 'posY', 'pxWidth', 'pxHeight'].map((k) => Number(elements[k].value));
           const drag = (id, dx, dy, shiftKey = false) => {
@@ -267,6 +286,94 @@ function createElement() {
           await preview();
           click('preset2');
           await preview();
+        } else if (scenario === 'interact') {
+          const settle = (ms = 520) => new Promise((r) => setTimeout(r, ms));
+          const key = (type, values) =>
+            documentEvents[type]({
+              target: { tagName: 'BODY' },
+              preventDefault() {},
+              ...values,
+            });
+          const rect = () => {
+            const img = elements.previewImage;
+            img.getBoundingClientRect = () => ({
+              left: 0,
+              top: 0,
+              width: parseFloat(img.style.width),
+              height: parseFloat(img.style.height),
+            });
+          };
+          const wheel = async (deltaY, init = {}) => {
+            const r = elements.previewImage.getBoundingClientRect();
+            elements.imageFrame.wheel({
+              clientX: r.left + r.width / 2,
+              clientY: r.top + r.height / 2,
+              deltaY,
+              ...init,
+            });
+            await settle();
+          };
+          rect();
+          assert.match(elements.previewStatus.textContent, /268 × 208/, 'overview has a gutter');
+          assert.equal(elements.zoomValue.textContent, '148%');
+          assert.equal(elements.focus.style.backgroundColor, '#c0afff');
+          elements.pxWidth.blur();
+          assert.equal(elements.pxWidth.value, '72');
+          assert.equal(elements.pxHeight.value, '36');
+          assert.equal(elements.posX.value, '84');
+          assert.equal(elements.posY.value, '72');
+          // Plain wheel, Alt+wheel and Ctrl+wheel all zoom around the pointer.
+          await wheel(100);
+          assert.equal(elements.zoomValue.textContent, '123%');
+          assert.equal(elements.focus.style.backgroundColor, '#2b2a36');
+          await wheel(-100, { altKey: true });
+          assert.equal(elements.zoomValue.textContent, '148%');
+          await wheel(-100, { ctrlKey: true });
+          assert.equal(elements.zoomValue.textContent, '178%');
+          // Zooming out is not stopped at "fit": the document may shrink to 25%.
+          for (let i = 0; i < 9; i++) await wheel(100);
+          assert.equal(elements.zoomValue.textContent, '43%');
+          assert.deepEqual({ ...crop }, { left: 0, top: 0, right: 240, bottom: 180 });
+          // Ctrl+0 returns to the overview, Ctrl+1 shows actual pixels.
+          key('keydown', { key: '0', code: 'Digit0', ctrlKey: true });
+          await preview();
+          await settle();
+          rect();
+          assert.match(elements.previewStatus.textContent, /268 × 208/);
+          assert.equal(elements.zoomValue.textContent, '148%');
+          assert.equal(elements.full.style.backgroundColor, '#c0afff');
+          key('keydown', { key: '1', code: 'Digit1', ctrlKey: true });
+          await settle();
+          assert.equal(elements.zoomValue.textContent, '100%');
+          assert.match(elements.previewStatus.textContent, /397 × 308/);
+          // Zoom in four notches, then pan with Space held; the glass must not move.
+          for (let i = 0; i < 4; i++) await wheel(-100);
+          assert.equal(elements.zoomValue.textContent, '208%');
+          assert.match(elements.previewStatus.textContent, /192 × 148/);
+          key('keydown', { key: ' ', code: 'Space' });
+          assert.equal(elements.previewImage.style.cursor, 'grab');
+          elements.previewImage.pointerdown({ clientX: 200, clientY: 154 });
+          assert.equal(elements.previewImage.style.cursor, 'grabbing');
+          this.pointermove({ clientX: 230, clientY: 174 });
+          this.pointerup();
+          key('keyup', { type: 'keyup', key: ' ', code: 'Space' });
+          await settle();
+          assert.equal(elements.zoomValue.textContent, '208%');
+          assert.match(elements.previewStatus.textContent, /192 × 148/);
+          assert.deepEqual({ ...crop }, { left: 10, top: 6, right: 202, bottom: 154 });
+          elements.posX.blur();
+          assert.deepEqual(
+            ['posX', 'posY', 'pxWidth', 'pxHeight'].map((k) => Number(elements[k].value)),
+            [84, 72, 72, 36],
+            'panning does not move the glass',
+          );
+          // Without Space the same drag still moves the glass inside the panned view.
+          elements.previewImage.pointerdown({ clientX: 200, clientY: 154 });
+          this.pointermove({ clientX: 209, clientY: 154 });
+          this.pointerup();
+          await settle();
+          elements.posX.blur();
+          assert.equal(elements.posX.value, '88');
         } else {
           assert.ok(!elements.tab7);
           if ([1, 4, 6].includes(scenario)) {
@@ -314,7 +421,7 @@ const run = () =>
     },
     setTimeout,
     clearTimeout,
-    document: { body, createElement, getElementById: (id) => elements?.[id] },
+    document: documentMock,
   });
 for (scenario of ['visible', 0, 1, 2, 3, 4, 5, 6, 8, 'custom', 'current']) {
   doc.activeLayers =
@@ -350,8 +457,8 @@ layers[2].bounds = { left: 760, top: 5600, right: 960, bottom: 5700 };
 await run();
 if (failure) throw failure;
 assert.deepEqual(errors, []);
-assert.equal(offsetOutput.left, 813);
-assert.equal(offsetOutput.top, 5622);
+assert.equal(offsetOutput.left, 828);
+assert.equal(offsetOutput.top, 5631);
 const alpha =
   offsetOutput.data[4 * ((5650 - offsetOutput.top) * offsetOutput.width + 885 - offsetOutput.left) + 3];
 assert.ok(alpha > 0 && alpha < 100, 'transparent gap must retain translucent glass');
@@ -368,9 +475,16 @@ assert.deepEqual(writes, [
     '定向破碎 · 合成',
   ].map((title, i) => ['VecForge · ' + title, 1, i === 4 ? 'below' : 'above']),
   ['VecForge · 液态玻璃', 2, 'above'],
-  ['VecForge · 液态玻璃 108 × 58', 3, 'above'],
-  ['VecForge · 液态玻璃 90 × 32', 3, 'above'],
+  ['VecForge · 液态玻璃 72 × 36', 3, 'above'],
+  ['VecForge · 液态玻璃 60 × 20', 3, 'above'],
 ]);
+doc.width = 240;
+doc.height = 180;
+layers[2].bounds = { ...bounds };
+doc.activeLayers = [layers[0]];
+scenario = 'interact';
+await run();
+if (failure) throw failure;
 console.log(
-  'Offline Studio: resize, Shift, radius, wheel zoom, 24k offset layer, alpha, zoomed drag, 213 layers, current layer, role swap, drag, independent previews and save placement for all nine effects passed',
+  'Offline Studio: smaller default glass, padded overview, wheel / Alt+wheel / Ctrl+wheel zoom, zoom out past fit, Ctrl+0 / Ctrl+1, Space pan, resize, Shift, radius, 24k offset layer, alpha, zoomed drag, 213 layers, current layer, role swap, independent previews and save placement for all nine effects passed',
 );

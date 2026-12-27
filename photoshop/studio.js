@@ -1,6 +1,6 @@
-import { dragTransform, paintHandles, handles, maxRadius, radius, zoomView } from './transform';
+import { dragTransform, paintHandles, handles, maxRadius, radius, zoomView, panView } from './transform';
 import { restoreGlass } from './glass-state';
-import { position, canvas, focusBounds, lensBox, surround } from './lens';
+import { position, canvas, focusBounds, lensBox, surround, expand } from './lens';
 import { glassSliders, defaults, titles, layout, processEffect } from './studio-model';
 import { livePreview, layerIcon, frame } from './preview';
 const { app, core, constants } = require('photoshop');
@@ -14,6 +14,8 @@ const card = 'border-radius:9px;';
 const grow = 'flex:1;min-width:0;';
 const small = 'font-size:11px;color:' + muted + ';';
 const bold = 'font-weight:bold;';
+// Breathing room around the fitted document, as a fraction of its short side.
+const fitMargin = 0.08;
 const box = (content, style = '', id = '') =>
   `<div style="${style}"${id ? ' id="' + id + '"' : ''}>${content}</div>`;
 const escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -94,10 +96,10 @@ function lensDefaults(doc, focus = canvas(doc)) {
   const p = {
     ...defaults(7),
     shape: 5,
-    pxWidth: Math.max(1, Math.round(width * 0.45)),
-    pxHeight: Math.max(1, Math.round(height * 0.32)),
+    pxWidth: Math.max(1, Math.round(width * 0.3)),
+    pxHeight: Math.max(1, Math.round(height * 0.2)),
     roundness: 0,
-    view: surround(doc, focus),
+    view: expand(focus, fitMargin),
     viewMode: 'focus',
   };
   position(p, doc, focus.cx ?? focus.left + width / 2, focus.cy ?? focus.top + height / 2);
@@ -133,7 +135,8 @@ async function workspace(doc, state) {
     closed = false,
     jobs = Promise.resolve(),
     preview,
-    drag;
+    drag,
+    spaceDown = false;
   let mode = state.mode;
   let single = false;
   const btn = (id, label, fn, style = '') => {
@@ -188,11 +191,37 @@ async function workspace(doc, state) {
     }
     if (!state.original) paintHandles(el, p);
   }
+  function previewScale() {
+    const img = el('previewImage'),
+      p = params();
+    const width = img?.style.width ? parseFloat(img.style.width) : 0;
+    const span = p?.view ? p.view.right - p.view.left : 0;
+    return width && span ? (width / span) * 100 : 0;
+  }
+  function zoomLabel() {
+    const z = previewScale();
+    return z ? (z >= 10 ? Math.round(z) : z.toFixed(1)) + '%' : '—';
+  }
+  // Wheel zoom changes the view without rebuilding the dialog, so refresh the
+  // zoom read-out and the overview chips in place.
+  function syncViewUI() {
+    if (el('zoomValue')) el('zoomValue').textContent = zoomLabel();
+    const viewMode = params()?.viewMode;
+    for (const id of ['focus', 'full', 'zoom']) {
+      const node = el(id);
+      if (!node) continue;
+      const on = viewMode === id;
+      node.style.backgroundColor = on ? violet : raised;
+      node.style.color = on ? '#20192f' : '#e3e0ef';
+      node.style.fontWeight = on ? 'bold' : 'normal';
+    }
+  }
   function zoomAt(factor, e) {
     if (drag) return;
     const img = el('previewImage');
     if (!img.style.width) return;
     const r = img.getBoundingClientRect();
+    if (!r.width || !r.height) return;
     const p = params();
     p.view = zoomView(
       doc,
@@ -204,6 +233,30 @@ async function workspace(doc, state) {
     );
     p.viewMode = 'custom';
     preview.update(true);
+  }
+  // Ctrl/⌘+1: one document pixel per screen pixel, centred on the current view.
+  function zoomTo(percent) {
+    if (drag) return;
+    const img = el('previewImage');
+    if (!img.style.width) return;
+    const r = img.getBoundingClientRect();
+    const p = params();
+    const span = p.view.right - p.view.left;
+    if (!r.width || !span) return;
+    // The preview always fits the box, so a 100% view spans the displayed width.
+    zoomAt((r.width * 100) / percent / span);
+  }
+  function setView(id) {
+    const p = params();
+    const focus = state.focus || canvas(doc);
+    p.viewMode = id;
+    if (id === 'focus') {
+      position(p, doc, focus.cx ?? (focus.left + focus.right) / 2, focus.cy ?? (focus.top + focus.bottom) / 2);
+      p.view = expand(focus, fitMargin);
+    } else if (id === 'full') p.view = expand(canvas(doc), fitMargin);
+    else p.view = expand(lensBox(p), 0.5);
+    state.original = false;
+    draw();
   }
   function settings() {
     if (selecting()) {
@@ -589,23 +642,7 @@ async function workspace(doc, state) {
                   ['full', '全图'],
                   ['zoom', '玻璃特写'],
                 ]
-                  .map(([id, name]) =>
-                    chip(
-                      id,
-                      name,
-                      () => {
-                        const p = params();
-                        p.viewMode = id;
-                        if (id === 'focus') {
-                          position(p, doc, state.focus.cx, state.focus.cy);
-                          p.view = surround(doc, state.focus);
-                        } else p.view = id === 'full' ? canvas(doc) : surround(doc, lensBox(p), 0.5);
-                        state.original = false;
-                        draw();
-                      },
-                      params().viewMode === id,
-                    ),
-                  )
+                  .map(([id, name]) => chip(id, name, () => setView(id), params().viewMode === id))
                   .join('')
               : '') +
             chip(
@@ -648,14 +685,21 @@ async function workspace(doc, state) {
                   () => zoomAt(1.25),
                   center + 'width:32px;height:22px;background-color:#343041;',
                 ) +
+                box(zoomLabel(), small + bold + 'min-width:44px;text-align:center;', 'zoomValue') +
                 btn(
                   'zoomIn',
                   '+',
                   () => zoomAt(0.8),
-                  center + 'width:32px;height:22px;background-color:#343041;margin-left:4px;',
+                  center + 'width:32px;height:22px;background-color:#343041;',
+                ) +
+                btn(
+                  'zoom100',
+                  '1:1',
+                  () => zoomTo(100),
+                  small + 'padding:3px 7px;margin-left:6px;background-color:#343041;border-radius:6px;',
                 )
               : ''),
-          row,
+          row + 'flex-wrap:wrap;',
         );
       if (isLens()) {
         events.push([
@@ -663,31 +707,52 @@ async function workspace(doc, state) {
           (e) => {
             if (!e.deltaY) return;
             e.preventDefault?.();
-            zoomAt(e.deltaY > 0 ? 1.2 : 1 / 1.2, e);
+            const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1;
+            const steps = Math.max(-4, Math.min(4, (e.deltaY * unit) / 100));
+            zoomAt(Math.pow(1.2, steps), e);
           },
           'wheel',
         ]);
-        if (!state.original) {
-          const start = (dir) => (e) => {
-            e.preventDefault?.();
-            const rect = el('previewImage').getBoundingClientRect();
-            const transform = dragTransform(params(), doc, rect, dir, e);
-            drag = (a, b, shift) => {
-              transform(a, b, shift);
-              syncGeometry();
-              preview.update(true);
-            };
-            if (!dir) drag(e.clientX, e.clientY);
+        const start = (dir) => (e) => {
+          e.preventDefault?.();
+          const rect = el('previewImage').getBoundingClientRect();
+          const transform = dragTransform(params(), doc, rect, dir, e);
+          drag = (a, b, shift) => {
+            transform(a, b, shift);
+            syncGeometry();
+            preview.update(true);
           };
-          events.push(['previewImage', start(''), 'pointerdown']);
-          if (!state.hideHandles)
-            for (const d of ['n', 'e', 's', 'w']) {
-              events.push(['edge' + d, start(d), 'pointerdown'], ['grip' + d, start(d), 'pointerdown']);
-            }
-          if (!state.hideHandles)
-            for (const d of ['nw', 'ne', 'sw', 'se', ...(params().shape === 6 ? ['radius'] : [])]) {
-              events.push(['grip' + d, start(d), 'pointerdown']);
-            }
+          if (!dir) drag(e.clientX, e.clientY);
+        };
+        // Space + drag (or the middle mouse button) pans the view, like the
+        // hand tool in Photoshop, without touching the glass geometry.
+        const pan = (e) => {
+          const start = { ...params().view };
+          const rect = el('previewImage').getBoundingClientRect();
+          drag = (x, y) => {
+            params().view = panView(doc, start, rect, x - e.clientX, y - e.clientY);
+            params().viewMode = 'custom';
+            preview.update(true);
+          };
+          el('previewImage').style.cursor = 'grabbing';
+        };
+        events.push([
+          'previewImage',
+          (e) => {
+            if (spaceDown || e.button === 1) {
+              e.preventDefault?.();
+              pan(e);
+            } else if (!state.original) start('')(e);
+          },
+          'pointerdown',
+        ]);
+        if (!state.original && !state.hideHandles) {
+          for (const d of ['n', 'e', 's', 'w']) {
+            events.push(['edge' + d, start(d), 'pointerdown'], ['grip' + d, start(d), 'pointerdown']);
+          }
+          for (const d of ['nw', 'ne', 'sw', 'se', ...(params().shape === 6 ? ['radius'] : [])]) {
+            events.push(['grip' + d, start(d), 'pointerdown']);
+          }
         }
       }
     }
@@ -829,7 +894,7 @@ async function workspace(doc, state) {
                   ? '从列表选择一个单独取样的图层。'
                   : '新建时取样所有可见图层。选中已有玻璃，可重新计算折射和光影。'
                 : isLens()
-                  ? '拖内部移动，拖边框调整大小，Shift 拖角等比缩放。滚轮或 ± 缩放预览。'
+                  ? '拖内部移动，拖边框调整大小，Shift 拖角等比缩放。滚轮缩放；Alt/⌘+滚轮同效，Ctrl/⌘+0 全图，+1 为 100%，空格拖动平移。'
                   : ready && gesture
                     ? gesture[1] + '。' + guides[mode]
                     : guides[mode],
@@ -958,11 +1023,14 @@ async function workspace(doc, state) {
         state.editing ? [590, 308] : [428, 308],
         isLens()
           ? () => {
+              if (version !== drawing) return;
               const frame = el('imageFrame'),
                 img = el('previewImage');
+              if (!frame || !img) return;
               frame.style.width = img.style.width;
               frame.style.height = img.style.height;
               if (!state.original) paintHandles(el, params());
+              syncViewUI();
             }
           : undefined,
       );
@@ -1012,6 +1080,41 @@ async function workspace(doc, state) {
     }
   }
   document.body.appendChild(dialog);
+  function typing(target) {
+    const tag = target?.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  }
+  function keyDown(e) {
+    if (!el('imageFrame') || !isLens() || typing(e.target)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key;
+    if (mod && (key === '0' || e.code === 'Digit0' || e.code === 'Numpad0')) {
+      e.preventDefault?.();
+      setView('full');
+    } else if (mod && (key === '1' || e.code === 'Digit1' || e.code === 'Numpad1')) {
+      e.preventDefault?.();
+      zoomTo(100);
+    } else if (key === '+' || key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') {
+      e.preventDefault?.();
+      zoomAt(1 / 1.2);
+    } else if (key === '-' || key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') {
+      e.preventDefault?.();
+      zoomAt(1.2);
+    } else if (key === ' ' || e.code === 'Space') {
+      e.preventDefault?.();
+      if (!spaceDown) {
+        spaceDown = true;
+        const img = el('previewImage');
+        if (img) img.style.cursor = 'grab';
+      }
+    }
+  }
+  function releaseSpace(e) {
+    if (e && e.type === 'keyup' && !(e.key === ' ' || e.code === 'Space')) return;
+    spaceDown = false;
+    const img = el('previewImage');
+    if (img) img.style.cursor = state.original ? 'default' : 'move';
+  }
   try {
     dialog.addEventListener('pointermove', (e) => {
       if (drag) drag(e.clientX, e.clientY, e.shiftKey);
@@ -1020,12 +1123,20 @@ async function workspace(doc, state) {
       dialog.addEventListener(event, () => {
         if (drag && isLens()) preview?.update();
         drag = null;
+        const img = el('previewImage');
+        if (img && spaceDown) img.style.cursor = 'grab';
       });
+    document.addEventListener?.('keydown', keyDown);
+    document.addEventListener?.('keyup', releaseSpace);
+    if (typeof window !== 'undefined') window.addEventListener?.('blur', releaseSpace);
     draw();
     await dialog.showModal();
     return request;
   } finally {
     closed = true;
+    document.removeEventListener?.('keydown', keyDown);
+    document.removeEventListener?.('keyup', releaseSpace);
+    if (typeof window !== 'undefined') window.removeEventListener?.('blur', releaseSpace);
     await preview?.stop();
     await jobs;
     dialog.parentNode?.removeChild(dialog);
@@ -1045,7 +1156,7 @@ async function refreshGlass(doc, state, layer, saved) {
         if (p.pxWidth > doc.width || p.pxHeight > doc.height) throw Error('玻璃尺寸超过当前画布。');
         position(p, doc);
         const focus = { ...lensBox(p), cx: p.cx, cy: p.cy };
-        p.view = surround(doc, focus, 0.65);
+        p.view = expand(focus, 0.65);
         const editing = {
           ...state,
           params: state.params.slice(),

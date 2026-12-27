@@ -22,6 +22,17 @@ export function surround(doc, box, margin = 0.12) {
     bottom: Math.min(doc.height, Math.ceil(box.bottom) + pad),
   };
 }
+// A preview view around a region. Unlike surround() it may extend past the
+// canvas so the overview can show a gutter around the document edge.
+export function expand(box, margin = 0.08) {
+  const pad = Math.max(1, Math.round(Math.min(box.right - box.left, box.bottom - box.top) * margin));
+  return {
+    left: Math.round(box.left) - pad,
+    top: Math.round(box.top) - pad,
+    right: Math.round(box.right) + pad,
+    bottom: Math.round(box.bottom) + pad,
+  };
+}
 const composite = (area) => ({ composite: true, id: 'visible', bounds: area });
 
 // A transparent smart object can report the full canvas as its bounds.
@@ -149,9 +160,18 @@ export async function lens(ctx, p, preview, source, existing) {
   const src = preview
     ? await read(source || composite(area))
     : await readPixels(doc, false, area, source?.id, false, true);
-  if (preview?.original) return { w, h, pixels: src };
   const sx = w / (area.right - area.left),
     sy = h / (area.bottom - area.top);
+  // Document bounds in preview pixels. Views may include pasteboard around the canvas.
+  const page = preview
+    ? {
+        left: Math.max(0, Math.min(w, Math.round(-area.left * sx))),
+        top: Math.max(0, Math.min(h, Math.round(-area.top * sy))),
+        right: Math.max(0, Math.min(w, Math.round((doc.width - area.left) * sx))),
+        bottom: Math.max(0, Math.min(h, Math.round((doc.height - area.top) * sy))),
+      }
+    : undefined;
+  if (preview?.original) return { w, h, pixels: src, document: page };
   const f = lensField(w, h, (p.cx - area.left) * sx, (p.cy - area.top) * sy, (W * sx) / 2, (H * sy) / 2, p);
   let overlap = false;
   for (let i = 0; i < f.length; i++) {
@@ -163,7 +183,7 @@ export async function lens(ctx, p, preview, source, existing) {
   const warning = '玻璃没有覆盖素材。点击「回到素材」或拖到有内容的位置。';
   if (!overlap && !preview) throw Error(warning);
   const rgba = render(src, w, h, f, optics, 'layer', Math.min(W * sx, H * sy), true);
-  if (preview) return { w, h, pixels: src, front: rgba, message: overlap ? '' : warning };
+  if (preview) return { w, h, pixels: src, front: rgba, document: page, message: overlap ? '' : warning };
   if (ctx.isCancelled) return;
   const top = doc.layers[0];
   await writePixels(

@@ -5,10 +5,12 @@ const profile = 'sRGB IEC61966-2.1';
 // reports the returned bounds in pyramid coordinates rather than document pixels.
 async function thumbnail(doc, area, w, h, layer) {
   const b = layer ? layer.boundsNoEffects || layer.bounds : doc.selection.bounds;
-  const left = Math.max(area.left, Math.floor(b.left)),
-    top = Math.max(area.top, Math.floor(b.top));
-  const right = Math.min(area.right, Math.ceil(b.right)),
-    bottom = Math.min(area.bottom, Math.ceil(b.bottom));
+  // Overview views may extend past the canvas. Sample only pixels inside it;
+  // everything outside stays transparent and becomes pasteboard in the preview.
+  const left = Math.max(area.left, Math.floor(b.left), 0),
+    top = Math.max(area.top, Math.floor(b.top), 0);
+  const right = Math.min(area.right, Math.ceil(b.right), doc.width),
+    bottom = Math.min(area.bottom, Math.ceil(b.bottom), doc.height);
   const n = layer ? 4 : 1;
   const out = new Uint8Array(w * h * n);
 
@@ -83,13 +85,19 @@ export function frame(doc, area, preview) {
   return { w, h, scale, read };
 }
 
-async function jpeg({ w, h, pixels, front, white }) {
+async function jpeg({ w, h, pixels, front, white, document: paper }) {
   const rgb = new Uint8Array(w * h * 3);
   for (let i = 0; i < w * h; i++) {
     const k = i * 4,
       opacity = pixels[k + 3] / 255,
       a = front ? front[k + 3] / 255 : 0;
-    const bg = white ? 250 : (((i % w) >> 4) ^ (Math.floor(i / w) >> 4)) & 1 ? 52 : 39;
+    const x = i % w,
+      y = Math.floor(i / w);
+    const outside = paper && (x < paper.left || x >= paper.right || y < paper.top || y >= paper.bottom);
+    let bg;
+    if (white) bg = 250;
+    else if (outside) bg = 17;
+    else bg = (((i % w) >> 4) ^ (Math.floor(i / w) >> 4)) & 1 ? 52 : 39;
     for (let c = 0; c < 3; c++) {
       const v = pixels[k + c] * opacity + bg * (1 - opacity);
       rgb[i * 3 + c] = front ? v * (1 - a) + front[k + c] * a : v;
