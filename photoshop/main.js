@@ -1,60 +1,77 @@
+import { panelPreview } from './panel-preview';
+import { range, cancelDrag } from './panel-range';
 import { defaults, titles, glass, shards, layout, processEffect } from './studio-model';
 import { createLensPanel } from './panel-lens';
 const { app, core, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
-const states = titles.map((_, i) => defaults(i));
+const states = titles.map((_, i) => panelDefaults(i));
 const bindings = titles.map(() => ({}));
 const LENS = 'lens';
 const lensPanel = createLensPanel(lensChanged);
-let tabsExpanded = false;
-let mode = 4,
+let tabsExpanded = false,
+  advanced = false;
+function panelDefaults(i) {
+  return i === shards ? { ...defaults(i), glint: 55 } : defaults(i);
+}
+let mode = shards,
   busy = false,
   docID,
   fields = [];
-const status = (s, error = false) => {
+const setStatus = (s, error = false) => {
   el('status').textContent = s;
   el('status').style.color = error ? '#ffac99' : '#96e3d0';
 };
-// UXP panels do not always resolve height:100% against the docked viewport.
-// Pin the body to the real panel height so the scroll area uses all the space
-// Photoshop gives us (and the footer stays at the bottom).
+const preview = panelPreview(
+  (options) => processEffect({}, mode, states[mode], resolve(), options),
+  (angle) => {
+    if (busy || mode !== shards || states[mode].type === 4) return false;
+    if (angle != null) {
+      states[mode].angle = angle;
+      el('numangle').value = String(angle);
+      el('barangle').style.width = (angle + 180) / 3.6 + '%';
+    }
+    return true;
+  },
+);
 function fitPanelHeight() {
-  if (typeof window === 'undefined' || !document.body) return;
-  const h = window.innerHeight;
-  if (h > 0) document.body.style.height = h + 'px';
+  preview.fit();
 }
 function drawTabs() {
-  if (mode === LENS && !tabsExpanded) {
-    el('tabs').innerHTML =
-      '<div class="tab active" id="tablens">液态玻璃</div>' +
-      '<div class="tab" id="tabmore" style="width:96px;flex-grow:0">其他效果 ▾</div>';
-    el('tabmore').addEventListener('click', () => {
-      tabsExpanded = true;
+  const ids = [LENS, shards, 4, glass, 6, 5, 2, 0, 1, 3];
+  const label = (i) =>
+    i === LENS
+      ? '液态玻璃'
+      : i === glass
+        ? '玻璃轮廓'
+        : i === 1
+          ? '贴图置换'
+          : i === 6
+            ? '人景合成'
+            : i === 5
+              ? '线描网点'
+              : titles[i];
+  const tab = (i) => `<div class="tab${mode === i ? ' active' : ''}" id="tab${i}">${label(i)}</div>`;
+  const more = mode !== LENS && mode !== shards;
+  el('tabs').innerHTML =
+    ids.slice(0, 2).map(tab).join('') +
+    `<div class="tab${more ? ' active' : ''}" id="tabmore">${tabsExpanded ? '收起 ▴' : (more ? label(mode) : '更多') + ' ▾'}</div>` +
+    (tabsExpanded ? ids.slice(2).map(tab).join('') : '');
+  el('tabmore').addEventListener('click', () => {
+    if (busy) return;
+    tabsExpanded = !tabsExpanded;
+    preview.hideForMenu(tabsExpanded);
+    drawTabs();
+  });
+  for (const i of tabsExpanded ? ids : ids.slice(0, 2)) {
+    el('tab' + i).addEventListener('click', () => {
+      if (busy) return;
+      mode = i;
+      tabsExpanded = false;
+      syncDocument();
       render();
+      el('scroll').scrollTop = 0;
     });
-    return;
   }
-  const events = [];
-  el('tabs').innerHTML = [LENS, 4, glass, shards, 6, 5, 2, 0, 1, 3]
-    .map((i) => {
-      const id = i === LENS ? 'tablens' : 'tab' + i;
-      const label =
-        i === LENS ? '液态玻璃' : i === 7 ? '玻璃 · 轮廓' : i === 1 ? '贴图置换' : titles[i];
-      events.push([
-        id,
-        () => {
-          if (busy) return;
-          mode = i;
-          if (i === LENS) tabsExpanded = false;
-          if (i !== LENS) syncDocument();
-          render();
-          if (el('scroll')) el('scroll').scrollTop = 0;
-        },
-      ]);
-      return `<div class="${mode === i ? 'tab active' : 'tab'}" id="${id}">${label}</div>`;
-    })
-    .join('');
-  for (const [id, fn] of events) el(id).addEventListener('click', fn);
 }
 function documentNow() {
   if (!app.documents.length) throw Error('请先打开 RGB 8 位文档。');
@@ -88,8 +105,9 @@ function bind(key) {
       throw Error('两个角色需要不同的图层。');
     bindings[mode][key] = { id: layer.id, name: layer.name };
     render();
+    el('scroll').scrollTop = 0;
   } catch (e) {
-    status(e.message, true);
+    setStatus(e.message, true);
   }
 }
 function resolve() {
@@ -109,6 +127,10 @@ function resolve() {
   return result;
 }
 function render() {
+  tabsExpanded = false;
+  clearTimeout(lensTimer);
+  cancelDrag();
+  preview.stop();
   drawTabs();
   if (mode === LENS) return renderLens();
   lensPanel.stop();
@@ -138,49 +160,111 @@ function render() {
       '</div>'
     );
   }
-  const config = layout(mode, p, options, button, render);
-  const { head, extra, list, note } = config;
+  const config = layout(mode, p, mode === shards ? () => '' : options, button, render);
+  let { head, extra, list, note } = config;
+  let details = '';
+  if (mode === shards) {
+    head = options('type', ['三角', '方块', '切片', '拖尾', '扩散']);
+    const quick = [];
+    const shortcut = (key, name, values) =>
+      quick.push(
+        button(key, name, () => {
+          Object.assign(p, values());
+          render();
+        }),
+      );
+    if (p.type < 3) {
+      shortcut('crystal', '碎玻璃', () => ({
+        type: 0,
+        length: 24,
+        count: 155,
+        start: 28,
+        spread: 42,
+        turn: 28,
+        fade: 8,
+        glint: 95,
+      }));
+      shortcut('dust', '粉碎', () => ({
+        length: 64,
+        count: 470,
+        start: 45,
+        spread: 36,
+        turn: 125,
+        fade: 64,
+        glint: 10,
+      }));
+      list.push(['glint', '切面光 %', 0, 100]);
+    }
+    if (p.type !== 4) {
+      shortcut('reverse', '反向', () => ({ angle: p.angle < 0 ? p.angle + 180 : p.angle - 180 }));
+      shortcut('shuffle', '换一组', () => ({ seed: (p.seed % 999) + 1 }));
+    }
+    if (!advanced) note = p.only ? '仅输出特效，保留原层。' : '无选区时隐藏原层，有选区时保留。';
+    extra = quick.length ? '<div class="options">' + quick.join('') + '</div>' : '';
+    const primary = ['angle', 'length', 'count', 'start', 'spread', 'bands', 'gap', 'width', 'fade'];
+    const common = (key) => primary.includes(key) && (p.type >= 3 || key !== 'fade');
+    details = button(
+      'advanced',
+      (advanced ? '▴ 收起' : '▾ 更多参数') + ' · ' + (p.only ? '仅特效' : '完整效果'),
+      () => {
+        advanced = !advanced;
+        render();
+      },
+      'link',
+    );
+    if (advanced)
+      details +=
+        options('only', ['完整效果', '仅特效']) +
+        list
+          .filter(([key]) => !common(key))
+          .map((spec) => range(spec, p, events, preview.update))
+          .join('');
+    list = list.filter(([key]) => common(key));
+  }
   fields = config.fields;
+  const ready = fields.every(([key]) => refs[key]);
+  const swap =
+    fields.length === 2 && ready
+      ? button(
+          'swap',
+          '互换',
+          () => {
+            const [[a], [b]] = fields;
+            [refs[a], refs[b]] = [refs[b], refs[a]];
+            render();
+          },
+          'link',
+        )
+      : '';
   // UXP lays out block children like a flex row, so stack everything explicitly.
   el('content').innerHTML =
-    '<div style="display:flex;flex-direction:column;width:100%;">' +
+    '<div class="panel">' +
     head +
-    '<div class="title">输入图层</div><div class="hint">在 PS 中单选一层，再点对应的「绑定」。</div>' +
     fields
       .map(
-        ([key, label]) =>
-          `<div class="slot"><div class="info"><div class="label">${label}</div><div class="value" id="value${key}"></div></div>${button('bind' + key, refs[key] ? '换绑' : '绑定', () => bind(key), 'link')}</div>`,
+        ([key, label], i) =>
+          `<div class="slot"><div class="info"><div class="label">${label}</div><div class="value" id="value${key}"></div></div>${i === 0 ? swap : ''}${button('bind' + key, refs[key] ? '换绑' : '绑定', () => bind(key), 'link')}</div>`,
       )
       .join('') +
-    '<div class="title">效果参数</div>' +
     extra +
-    list
-      .map(
-        ([key, label, min, max]) =>
-          `<sp-slider id="${key}" min="${min}" max="${max}" value="${p[key]}"><sp-label slot="label">${label}</sp-label></sp-slider>`,
-      )
-      .join('') +
+    list.map((spec) => range(spec, p, events, preview.update)).join('') +
+    details +
+    '<div class="hint" style="margin:5px 0">' +
+    note +
+    '</div>' +
     '</div>';
   for (const [key] of fields) {
     const ref = refs[key];
     el('value' + key).textContent = ref ? ref.name + '  #' + ref.id : '未绑定';
   }
-  for (const [id, fn] of events)
-    el(id).addEventListener('click', () => {
-      if (!busy) fn();
+  for (const [id, fn, event] of events)
+    el(id).addEventListener(event || 'click', (e) => {
+      if (!busy) fn(e);
     });
-  for (const [key, , min, max] of list) {
-    const slider = el(key);
-    for (const event of ['input', 'change'])
-      slider.addEventListener(event, () => {
-        const n = Number(slider.value);
-        if (Number.isFinite(n)) p[key] = Math.round(Math.max(min, Math.min(max, n)));
-      });
-  }
-  el('output').textContent = note;
   el('apply').textContent = '生成' + titles[mode];
-  el('apply').disabled = fields.some(([key]) => !refs[key]);
-  status(el('apply').disabled ? '请先绑定所需图层。' : '就绪 · 生成后可在 PS 中撤销');
+  el('apply').disabled = !ready;
+  preview.show(!el('apply').disabled);
+  setStatus(el('apply').disabled ? '选中图层后点「绑定」' : '按原分辨率生成 · 可撤销');
 }
 function renderLens() {
   fields = [];
@@ -189,30 +273,33 @@ function renderLens() {
   try {
     lensPanel.show(documentNow());
     syncLensChrome();
-    status(
-      lensPanel.phase() === 'appearance'
-        ? '外观已就绪 · 在画布里拖动或用 Ctrl+T 调整，满意后点「生成折射效果」'
-        : '第一步 · 点「创建外观图层」，然后在画布里拖动 / Ctrl+T 调整位置和大小',
-    );
+    setStatus(lensPanel.phase() === 'appearance' ? '移动或 Ctrl/⌘+T 调整外观' : '创建后可在画布上调整大小');
   } catch (e) {
-    status(e.message || String(e), true);
+    el('content').innerHTML = '';
+    el('apply').disabled = true;
+    setStatus(e.message || String(e), true);
   }
 }
 function syncLensChrome() {
   const phase = lensPanel.phase();
   el('apply').textContent = phase === 'appearance' ? '生成折射效果' : '创建外观图层';
-  el('output').textContent = '';
 }
 let lensTimer;
-function lensChanged() {
+function lensChanged(moving, key) {
+  if (['bend', 'frost', 'dispersion', 'shadow'].includes(key)) return;
   if (mode !== LENS || lensPanel.phase() !== 'appearance') return;
   clearTimeout(lensTimer);
-  lensTimer = setTimeout(() => {
-    refreshLensAppearance();
-  }, 260);
+  lensTimer = setTimeout(
+    () => {
+      refreshLensAppearance();
+    },
+    moving ? 130 : 45,
+  );
 }
 async function refreshLensAppearance() {
-  if (busy || mode !== LENS || lensPanel.phase() !== 'appearance') return;
+  if (mode !== LENS || lensPanel.phase() !== 'appearance') return;
+  if (busy) return lensChanged();
+  if (syncDocument()) return render();
   busy = true;
   try {
     await core.executeAsModal(
@@ -221,9 +308,9 @@ async function refreshLensAppearance() {
       },
       { commandName: 'VecForge · 更新玻璃外观' },
     );
-    status('外观已更新 · 继续在画布里拖动 / Ctrl+T 调整，满意后生成折射');
+    setStatus('外观已更新');
   } catch (e) {
-    status(e.message || String(e), true);
+    setStatus(e.message || String(e), true);
   } finally {
     busy = false;
     if (mode === LENS) syncLensChrome();
@@ -236,7 +323,7 @@ async function applyLens() {
   el('apply').disabled = true;
   try {
     if (lensPanel.phase() === 'appearance') {
-      status('正在生成折射效果…');
+      setStatus('正在生成折射效果…');
       let done = false;
       await core.executeAsModal(
         async (ctx) => {
@@ -244,13 +331,9 @@ async function applyLens() {
         },
         { commandName: 'VecForge · 生成液态玻璃' },
       );
-      status(
-        done && lensPanel.phase() === 'idle'
-          ? '已把外观层烘焙成折射玻璃 · 图层名带 [VF1:…]，可继续创建下一块'
-          : '已取消',
-      );
+      setStatus(done && lensPanel.phase() === 'idle' ? '折射已生成 · 可继续创建' : '已取消');
     } else {
-      status('正在创建磨砂外观…');
+      setStatus('正在创建磨砂外观…');
       let done = false;
       await core.executeAsModal(
         async (ctx) => {
@@ -258,14 +341,10 @@ async function applyLens() {
         },
         { commandName: 'VecForge · 创建玻璃外观' },
       );
-      status(
-        done && lensPanel.phase() === 'appearance'
-          ? '外观已创建 · 在画布里拖动或用 Ctrl+T 调整大小，满意后点「生成折射效果」'
-          : '已取消',
-      );
+      setStatus(done && lensPanel.phase() === 'appearance' ? '移动或 Ctrl/⌘+T 调整外观' : '已取消');
     }
   } catch (e) {
-    status(e.message || String(e), true);
+    setStatus(e.message || String(e), true);
   } finally {
     busy = false;
     el('apply').disabled = false;
@@ -278,12 +357,19 @@ async function apply() {
     render();
     return;
   }
+  if (tabsExpanded) {
+    tabsExpanded = false;
+    drawTabs();
+    preview.hideForMenu(false);
+  }
   if (mode === LENS) return applyLens();
   busy = true;
   el('apply').disabled = true;
   try {
+    cancelDrag();
+    await preview.stop();
     const p = { ...states[mode] };
-    status('正在生成…');
+    setStatus('正在生成…');
     const done = await core.executeAsModal(
       async (ctx) => {
         const inputs = resolve();
@@ -292,34 +378,47 @@ async function apply() {
       },
       { commandName: 'VecForge · ' + titles[mode] },
     );
-    status(done ? '已生成新图层，输入绑定保持不变。' : '已取消');
+    setStatus(done ? '已生成 · 可撤销' : '已取消');
   } catch (e) {
-    status(e.message || String(e), true);
+    setStatus(e.message || String(e), true);
   } finally {
     busy = false;
     el('apply').disabled = fields.some(([key]) => !bindings[mode][key]);
+    preview.show(!el('apply').disabled);
   }
 }
 el('reset').addEventListener('click', () => {
   if (busy) return;
   if (mode === LENS) {
+    if (syncDocument() || docID == null) return render();
     lensPanel.reset();
     lensChanged();
     return;
   }
-  states[mode] = defaults(mode);
-  bindings[mode] = {};
+  states[mode] = panelDefaults(mode);
+
   syncDocument();
   render();
 });
 el('apply').addEventListener('click', apply);
-if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', fitPanelHeight);
+if (typeof ResizeObserver !== 'undefined' && el('workspace')) {
+  const observer = new ResizeObserver(fitPanelHeight);
+  observer.observe(el('workspace'));
+} else if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('resize', fitPanelHeight);
+}
 syncDocument();
 fitPanelHeight();
 render();
 setInterval(() => {
-  fitPanelHeight();
   if (busy) return;
   if (syncDocument()) render();
-  else if (mode === LENS) lensPanel.syncInfo();
+  else if (mode === LENS && docID != null) {
+    const before = lensPanel.phase();
+    lensPanel.syncInfo();
+    if (before !== lensPanel.phase()) {
+      syncLensChrome();
+      setStatus('外观已移除，可重新创建');
+    }
+  }
 }, 800);

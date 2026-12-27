@@ -21,7 +21,7 @@ const code = await readFile('photoshop/dist/main.js', 'utf8');
 assert.match(html, /header,footer \{display:flex;flex-direction:column/);
 assert.match(html, /#scroll \{display:flex;flex-direction:column;overflow:auto/);
 assert.match(html, /id="scroll"/);
-assert.match(html, /html \{height:100vh\}/);
+assert.match(html, /html,body .*height:100%/);
 assert.match(code, /fitPanelHeight/);
 
 const controls = {};
@@ -64,7 +64,9 @@ const W = 180,
   H = 100;
 const writes = [];
 const sampled = [];
-let historyOps = 0;
+let historyOps = 0,
+  reads = 0;
+const proofs = [];
 function createLayer({ name }) {
   const layer = {
     name,
@@ -121,6 +123,7 @@ const ps = {
   },
   imaging: {
     getPixels: async ({ layerID, sourceBounds: b, targetSize }) => {
+      reads++;
       if (layerID == null) sampled.push(findLayer(doc.layers, 42)?.visible);
       const bw = b.right - b.left,
         bh = b.bottom - b.top;
@@ -140,6 +143,10 @@ const ps = {
         level: 0,
         imageData: { width: tw, height: th, components: 4, getData: async () => data, dispose() {} },
       };
+    },
+    encodeImageData: ({ imageData }) => {
+      proofs.push(imageData.data);
+      return 'frame' + proofs.length;
     },
     createImageDataFromBuffer: (bytes, o) => imageData(o.width, o.height, o.components, bytes),
     putPixels: async ({ layerID, targetBounds, imageData, replace }) => {
@@ -176,6 +183,60 @@ vm.runInNewContext(code, {
 });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The persistent panel starts on shatter. Every preview must be read-only.
+doc.activeLayers = [doc.layers[0]];
+controls.bindsource.click();
+await wait(90);
+assert.equal(controls.proof.src, 'data:image/jpeg;base64,frame1');
+assert.equal(reads, 1);
+controls.compare.click();
+await wait(90);
+assert.equal(controls.quality.textContent, '原图');
+assert.notDeepEqual(proofs[0], proofs[1]);
+controls.stage.click();
+await wait(90);
+assert.deepEqual(proofs[0], proofs[2]);
+assert.equal(reads, 1, 'original and effect use cached pixels');
+controls.stage.pointerdown({ clientX: 50, clientY: 50 });
+controls.stage.pointermove({ clientX: 50, clientY: 100 });
+controls.stage.pointerup({ clientX: 50, clientY: 100 });
+controls.stage.click();
+assert.equal(controls.numangle.value, '90');
+controls.trackcount.getBoundingClientRect = () => ({ left: 0, width: 100 });
+controls.trackcount.pointerdown({ clientX: 1 });
+for (let i = 2; i <= 80; i++) docEvents.pointermove({ clientX: i });
+await wait(65);
+assert.equal(controls.quality.textContent, '快速预览');
+docEvents.pointerup({ clientX: 110 });
+await wait(80);
+assert.equal(controls.numcount.value, '480');
+assert.equal(proofs.length, 5, 'coalesces rapid slider movement');
+controls.crystal.click();
+controls.advanced.click();
+assert.equal(controls.numglint.value, '95');
+await wait(70);
+const glass = proofs.at(-1);
+controls.numglint.change({ target: { value: '0' } });
+await wait(70);
+assert.notDeepEqual(proofs.at(-1), glass, 'cut edges affect preview');
+controls.collapse.click();
+const paused = proofs.length;
+controls.plusangle.click();
+await wait(65);
+assert.equal(proofs.length, paused);
+controls.collapse.click();
+controls.reset.click();
+assert.equal(controls.apply.disabled, false, 'reset keeps layer');
+assert.equal(writes.length, 0);
+assert.equal(historyOps, 0);
+assert.equal(doc.layers[0].visible, true);
+for (let i = 0; i < 5; i++) {
+  controls['type' + i].click();
+  await wait(80);
+  assert.equal(controls.proof.style.display, 'block', controls.quality.textContent);
+}
+controls.type0.click();
+const beforeSwitch = proofs.length;
 // Open the persistent glass tab. It is a settings panel now; placement happens
 // on the Photoshop canvas rather than inside the panel.
 assert.equal(typeof controls.tablens.click, 'function');
@@ -184,7 +245,9 @@ assert.equal(controls.apply.textContent, '创建外观图层');
 assert.equal(controls.apply.disabled, false);
 assert.ok(controls.lensshape0 && controls.lensshape1 && controls.lensshape2);
 assert.ok(controls.plusbend && controls.minusbend && controls.trackbend);
-assert.ok(!controls.previewImage, 'no cramped in-panel preview');
+await wait(70);
+assert.equal(proofs.length, beforeSwitch, 'switching modes cancels pending render');
+assert.equal(controls.monitor.style.display, 'none');
 assert.equal(doc.layers.length, 1);
 
 // Step 1: create the frosted appearance layer (no refraction / no background reads).
@@ -194,18 +257,18 @@ assert.equal(doc.layers.length, 2);
 const layer = doc.layers[0];
 assert.equal(layer.id, 42);
 assert.equal(layer.name, 'VecForge · 玻璃外观');
-assert.deepEqual({ ...layer.bounds }, { left: 63, top: 40, right: 117, bottom: 60 });
-assert.equal(writes[0].width, 54);
-assert.equal(writes[0].height, 20);
+assert.deepEqual({ ...layer.bounds }, { left: 74, top: 44, right: 106, bottom: 56 });
+assert.equal(writes[0].width, 32);
+assert.equal(writes[0].height, 12);
 const first = writes[0].bytes;
-assert.ok(first[4 * (10 * 54 + 27) + 3] > 0, 'glassy centre has alpha');
+assert.ok(first[4 * (6 * 32 + 16) + 3] > 0, 'glassy centre has alpha');
 assert.equal(first[3], 0, 'corners stay transparent');
-assert.ok(first[4 * (10 * 54 + 27)] > 0, 'has a frosted tint');
+assert.ok(first[4 * (6 * 32 + 16)] > 0, 'has a frosted tint');
 assert.equal(sampled.length, 0, 'appearance does not sample the background');
 assert.equal(controls.apply.textContent, '生成折射效果');
-assert.match(controls.lensSize.textContent, /54 × 20/);
-assert.equal(controls.lensWidth.value, '54');
-assert.equal(controls.lensHeight.value, '20');
+assert.match(controls.lensSize.textContent, /32 × 12/);
+assert.equal(controls.lensWidth.value, '32');
+assert.equal(controls.lensHeight.value, '12');
 
 // Step 2: user moves / resizes the layer with Photoshop tools.
 layer.bounds = { left: 30, top: 20, right: 110, bottom: 70 };
@@ -213,6 +276,16 @@ assert.equal(sampled.length, 0);
 
 // Panel parameters re-render the same appearance layer at its new canvas bounds.
 controls.plusbend.click();
+await wait(170);
+assert.equal(writes.length, 1, 'refraction-only changes skip coating');
+controls.trackshine.getBoundingClientRect = () => ({ left: 10, width: 100 });
+controls.trackshine.pointerdown({ clientX: 15 });
+docEvents.pointermove({ clientX: 80 });
+assert.equal(controls.numshine.value, '140');
+docEvents.pointerup({ clientX: 100 });
+assert.equal(controls.numshine.value, '180');
+docEvents.pointermove({ clientX: 25 });
+assert.equal(controls.numshine.value, '180');
 await wait(650);
 assert.equal(writes.length, 2);
 assert.equal(writes[1].layerID, 42);
@@ -242,7 +315,8 @@ assert.deepEqual(
 );
 assert.equal(controls.lensWidth.value, '50');
 assert.equal(controls.lensHeight.value, '50');
-assert.equal(controls.lensCorner.value, '7');
+assert.equal(controls.numroundness.value, '0');
+controls.lensshape1.click();
 
 controls.lensCorner.input({ target: { value: '20' } });
 await wait(650);
@@ -261,11 +335,28 @@ assert.deepEqual(
 );
 assert.match(layer.name, /^VecForge · 液态玻璃 50 × 50 \[VF1:/);
 assert.equal(layer.visible, true);
-assert.ok(sampled.length > 0 && sampled.every((visible) => visible === false), 'composite sampled without the appearance');
-assert.match(controls.status.textContent, /已把外观层烘焙/);
+assert.ok(
+  sampled.length > 0 && sampled.every((visible) => visible === false),
+  'composite sampled without the appearance',
+);
+assert.match(controls.status.textContent, /折射已生成/);
 assert.equal(controls.apply.textContent, '创建外观图层');
 assert.equal(controls.lensSize.textContent, '');
 assert.ok(historyOps > 0);
+doc.id++;
+doc.width = 29528;
+doc.height = 14806;
+controls.tablens.click();
+assert.equal(Number(controls.lensWidth.value), 640);
+assert.ok(Number(controls.lensHeight.value) < 640);
+controls.lensWidth.input({ target: { value: '29528' } });
+controls.lensHeight.input({ target: { value: '14806' } });
+await controls.apply.click();
+assert.match(controls.status.textContent, /2400/);
+assert.equal(writes.length, 6);
+console.log(
+  'Panel shatter: five previews, compare, drag, edge lighting, pause, reset, document switch and size guard passed',
+);
 console.log(
   'Panel lens passed: frosted appearance layer, canvas move/scale reread, live radius, refraction baked into the same layer',
 );

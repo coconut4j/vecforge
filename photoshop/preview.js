@@ -85,7 +85,7 @@ export function frame(doc, area, preview) {
   return { w, h, scale, read };
 }
 
-async function jpeg({ w, h, pixels, front, white, document: paper }) {
+export async function jpeg({ w, h, pixels, front, white, document: paper }) {
   const rgb = new Uint8Array(w * h * 3);
   for (let i = 0; i < w * h; i++) {
     const k = i * 4,

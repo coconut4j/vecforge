@@ -145,6 +145,7 @@ function lensField(w, h, cx, cy, a, b, p) {
 export function glassAppearance(p) {
   const W = Math.max(1, Math.round(p.pxWidth)),
     H = Math.max(1, Math.round(p.pxHeight));
+  if (W * H > pixelLimit) throw Error("外观超过 2400 万像素，请减小宽高。");
   const f = lensField(W, H, W / 2, H / 2, W / 2, H / 2, p);
   const optics = parameters('custom', p).p;
   const rgba = render(

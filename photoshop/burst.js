@@ -23,6 +23,17 @@ function fill(points, w, h, paint) {
   }
 }
 
+// Signed light on a cut face. Precompute line equations once per fragment.
+// The winding is clockwise in image coordinates, with light from upper left.
+function bevelEdges(points) {
+  return points.map(([x, y], i) => {
+    const [u, v] = points[(i + 1) % points.length];
+    const length = Math.hypot(u - x, v - y) || 1;
+    const a = (y - v) / length, b = (u - x) / length;
+    return { a, b, c: a * (0.5 - x) + b * (0.5 - y), light: 0.55 * a + 0.83 * b };
+  });
+}
+
 function pixels(src, mask, w, h, box, p, only) {
   const out = new Uint8Array(w * h * 4);
   if (p.mode === 'pulse') {
@@ -44,9 +55,11 @@ function pixels(src, mask, w, h, box, p, only) {
       });
     }
   } else {
+    const bevel = Math.max(0.7, Math.min(box.w, box.h) * 0.002);
     for (const { points, moving, cos, sin, dx, dy, alpha } of fragments(box, p)) {
       if (!moving && only) continue;
       const rotated = points.map(([x, y]) => [cos * x - sin * y + dx, sin * x + cos * y + dy]);
+      const edges = p.glint && moving ? bevelEdges(rotated) : null;
       fill(rotated, w, h, (x, y, k) => {
         const a = x + 0.5 - dx,
           b = y + 0.5 - dy;
@@ -59,6 +72,22 @@ function pixels(src, mask, w, h, box, p, only) {
         out[k + 1] = src[4 * i + 1];
         out[k + 2] = src[4 * i + 2];
         out[k + 3] = mask[i] * alpha;
+        if (!edges) return;
+        let nearest = bevel, light = 0;
+        for (let j = 0; j < edges.length; j++) {
+          const edge = edges[j];
+          const distance = Math.abs(edge.a * x + edge.b * y + edge.c);
+          if (distance < nearest) {
+            nearest = distance;
+            light = edge.light;
+          }
+        }
+        const strength = (1 - nearest / bevel) * (p.glint / 100);
+        const shine = strength * (light > 0 ? light : light * 0.48);
+        for (let c = 0; c < 3; c++) {
+          const value = out[k + c];
+          out[k + c] = value + (shine > 0 ? 255 - value : value) * shine;
+        }
       });
     }
   }
@@ -123,7 +152,11 @@ export async function apply(ctx, p, only, source, preview) {
   if (ctx.isCancelled) return;
   if (source && !result.some((v, i) => i % 4 === 3 && v))
     throw Error('效果超出画布或没有碎片，请调整方向或范围。');
-  if (preview) return { w, h, pixels: result };
+  if (preview) {
+    // A selection or effects-only output leaves the source visible in PS.
+    if ((only || selection) && source?.visible) return { w, h, pixels: src, front: result };
+    return { w, h, pixels: result };
+  }
   const label = { pulse: '轮廓扩散', shards: '定向破碎', trail: '取色拖尾' }[p.mode];
   await writePixels(
     ctx,

@@ -81,6 +81,7 @@ panelDoc.createLayer = () => ({ id: 42, move: () => {} });
 ps.constants.LayerKind = { GROUP: 'group' };
 ps.constants.ElementPlacement = { PLACEBEFORE: 'before', PLACEAFTER: 'after' };
 vm.runInNewContext(await load('main.js'), {
+  setTimeout, clearTimeout,
   setInterval(fn) {
     tick = fn;
   },
@@ -94,6 +95,7 @@ vm.runInNewContext(await load('main.js'), {
   },
 });
 assert.equal(controls.apply.disabled, true);
+controls.tabmore.click();
 controls.tab7.click();
 controls.shape2.click();
 controls.bindsource.click();
@@ -595,17 +597,23 @@ console.log('Seven live previews, pyramid alignment, cache, cancel and full reso
     doc.activeLayers = [l];
     controls['bind' + key].click();
   };
+  controls.tabmore.click();
   controls.tab4.click();
   bind('front', art);
   bind('source', art);
   assert.equal(controls.apply.disabled, true);
   bind('source', text);
+  controls.swap.click();
+  assert.match(controls.valuesource.textContent, /#101/);
+  assert.match(controls.valuefront.textContent, /#102/);
+  controls.swap.click();
   doc.activeLayers = [other];
   await controls.apply.click();
   assert.deepEqual(sampled.splice(0), [102, 101], controls.status.textContent);
   assert.deepEqual(moved.pop(), [101, 'after'], controls.status.textContent);
   assert.equal(text.visible, false);
   text.visible = true;
+  controls.tabmore.click();
   controls.tab7.click();
   controls.reset.click();
   bind('silhouette', text);
@@ -628,6 +636,7 @@ console.log('Seven live previews, pyramid alignment, cache, cancel and full reso
   doc.id++;
   tick();
   assert.equal(controls.apply.disabled, true);
+  controls.tabmore.click();
   controls.tab4.click();
   assert.equal(controls.valuesource.textContent, '未绑定');
   console.log(
