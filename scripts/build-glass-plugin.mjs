@@ -4,7 +4,10 @@ import { createServer } from 'vite';
 
 const dir = 'photoshop/dist';
 await mkdir(dir, { recursive: true });
-const files = ['index.html', 'manifest.json', 'README.md'];
+const manifest = JSON.parse(await readFile('photoshop/manifest.json', 'utf8'));
+// Photoshop scans this folder as <manifest id>_<manifest version>.
+const uxpFolder = manifest.id + '_' + manifest.version;
+const files = ['index.html', 'manifest.json', 'README.md', 'INSTALL.txt'];
 for (const name of files) await copyFile('photoshop/' + name, dir + '/' + name);
 await build({
   entryPoints: ['photoshop/main.js'],
@@ -84,7 +87,10 @@ try {
     ['Offline', ['VecForge-Glass.psjs', 'VecForge-Glass-Lite.jsx', 'Offline.txt']],
   ]) {
     const entries = await Promise.all(
-      contents.map(async (name) => ({ name, data: await readFile(dir + '/' + name) })),
+      contents.map(async (name) => ({
+        name: kind === 'UXP' ? uxpFolder + '/' + name : name,
+        data: await readFile(dir + '/' + name),
+      })),
     );
     await writeFile(
       dir + '/VecForge-' + (kind.endsWith('-Offline') ? kind : 'Glass-' + kind) + '.zip',

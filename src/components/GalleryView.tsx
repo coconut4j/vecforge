@@ -167,7 +167,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <div className="flex-1">
               <div className="font-semibold text-sm">VecForge Studio · 常驻面板版（UXP）</div>
               <div className="text-xs mt-1 text-zinc-300">液态玻璃实时预览、拖拽定位与缩放平移 · 停靠在 Photoshop 面板里，加载一次后常驻「增效工具」</div>
-              <div className="text-xs mt-1 text-zinc-400">需 UXP Developer Tool：解压后在 Add Plugin 选 manifest.json → Load（仅首次，需开启开发者模式）</div>
+              <div className="text-xs mt-1 text-zinc-400">不用 Creative Cloud：解压后把整个文件夹复制到 UXP\Plugins\External，PS 里勾选开发者模式并重启（仅首次）</div>
             </div>
             <span className="text-xs text-emerald-300">下载面板版 ZIP</span><Download size={18} className="text-emerald-300"/>
           </a>

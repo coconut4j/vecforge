@@ -1,0 +1,28 @@
+VecForge Studio 常驻面板版 · 安装说明（不用 Creative Cloud，不用 UXP Developer Tool）
+
+1. 解压 VecForge-Glass-UXP.zip，得到一个文件夹：
+   site.coconut4j.vecforge.glass_0.3.0
+   把这个文件夹【整个】复制到下面目录（没有 External 文件夹就新建）：
+   C:\Program Files\Common Files\Adobe\UXP\Plugins\External\
+   （这一步会弹管理员权限确认，点「继续」。）
+   如果 Program Files 写不进去，也可以放到：
+   %APPDATA%\Adobe\UXP\Plugins\External\
+   （在资源管理器地址栏输入 %APPDATA% 回车，再进入 Adobe\UXP\Plugins\External）
+   文件夹名不要改。它必须和 manifest.json 里的 id + "_" + version 一致。
+
+2. 打开 Photoshop → 编辑 → 首选项 → 增效工具（Plugins）→
+   勾选「启用开发者模式 / Enable Developer Mode」。
+   完全退出 Photoshop，再重新打开（这个设置重启后生效）。
+
+3. 菜单「增效工具 / Plugins → VecForge Studio」→ 打开面板。
+   把面板拖到图层面板旁边停靠。之后每次打开 Photoshop 它都还在，
+   不用再运行任何脚本，也不需要 UXP Developer Tool。
+
+macOS 路径：~/Library/Application Support/Adobe/UXP/Plugins/External/
+
+看不到面板时检查：
+- Photoshop 版本需 25 或更高。本机是 Photoshop 2027，支持。
+- External 文件夹里直接是 site.coconut4j.vecforge.glass_0.3.0 文件夹，
+  它里面应当是 manifest.json、index.html、main.js 同级。
+- 是否已勾选开发者模式，并且彻底重启了 Photoshop。
+- Windows ARM 版 Photoshop 不支持第三方 UXP 插件。

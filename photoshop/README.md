@@ -1,14 +1,19 @@
-# VecForge Studio 0.3 · Photoshop 开发版
+# VecForge Studio 0.3 · Photoshop 常驻面板版
 
-本包供另一台电脑用 Adobe UXP Developer Tool（UDT）加载调试，未签名，不是双击安装的 CCX。已做模拟测试，尚未在 Photoshop 实机验证。包内 main.js 已包含效果引擎，无需安装 Node.js。插件不申请网络或文件读写权限。
+Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass_0.3.0` 文件夹复制到 Photoshop 的 UXP 外部插件目录，再在首选项里勾选「启用开发者模式」并重启 Photoshop 即可；不需要 Creative Cloud 或 UXP Developer Tool。包内 main.js 已包含效果引擎，无需安装 Node.js。插件不申请网络或文件读写权限。已做模拟测试，尚未在 Photoshop 实机验证。
 
-## 安装
+## 安装（复制文件夹即可）
 
-1. 在目标电脑通过 Creative Cloud 桌面应用安装 Photoshop 桌面版 25.0 或更高版本和 UXP Developer Tool。建议使用最新稳定版。
-2. 解压整个 ZIP 到可长期保留的文件夹，确认 manifest.json、index.html、main.js 同级。不要直接从压缩包里运行。
-3. 在 Photoshop 的设置／首选项「增效工具 / Plugins」中启用 Developer Mode。按提示重启 Photoshop，打开 UDT，按首次启动提示启用开发者模式。受管理电脑可能需要管理员授权。
-4. 点击 UDT 的 Add Plugin 或 Add Existing Plugin，选取解压目录内的 manifest.json，在插件行选择 Load。
-5. 在 Photoshop 的「增效工具 / Plugins」菜单中打开 VecForge Studio，把面板标签拖到图层栏旁停靠。下次若未出现，请重新在 UDT 里 Load。要移除时先 Unload，再在 UDT 列表移除。
+1. 解压 `VecForge-Glass-UXP.zip`，里面是一个名为 `site.coconut4j.vecforge.glass_0.3.0` 的文件夹。不要改文件夹名（它是 manifest 的 id + `_` + version）。
+2. 把整个文件夹复制到 Photoshop 扫描的 UXP 外部插件目录（没有 `External` 就新建）：
+   - Windows：`C:\Program Files\Common Files\Adobe\UXP\Plugins\External\`（会弹管理员权限确认）。
+     写不进 Program Files 时可以试 `%APPDATA%\Adobe\UXP\Plugins\External\`。
+   - macOS：`~/Library/Application Support/Adobe/UXP/Plugins/External/`
+3. Photoshop → 编辑 → 首选项 → 增效工具（Plugins）→ 勾选「启用开发者模式 / Enable Developer Mode」。完全退出 Photoshop 再重新打开（设置重启后生效）。
+4. 菜单「增效工具 / Plugins → VecForge Studio」打开面板，把面板标签拖到图层面板旁停靠。之后随 Photoshop 启动常驻，不用再运行任何脚本。
+5. 卸载：删除 External 下的 `site.coconut4j.vecforge.glass_0.3.0` 文件夹。
+
+> 备用加载方式：UXP Developer Tool → Add Plugin → 选择该文件夹里的 `manifest.json` → Load。同一个文件夹，未签名插件同样需要开发者模式。
 
 ## 液态玻璃 · 常驻实时预览
 
@@ -33,8 +38,8 @@
 
 ## 排错与反馈
 
-- 加载失败时检查 Photoshop 版本、开发者模式和解压目录。UDT 中选择 Debug 查看 Console，修改后点 Reload。
-- 如当前选区报错，先用普通矩形选区测试，排除全选、空选区、快速蒙版和特殊通道。请记录 PS、UDT、系统版本、文档模式、尺寸、操作步骤及第一条完整错误。
+- 加载失败时检查 Photoshop 版本、开发者模式、文件夹名与层级（External 下直接是 `site.coconut4j.vecforge.glass_0.3.0`，里面是 manifest.json / index.html / main.js），并彻底重启 Photoshop。使用 UDT 时可在 Debug 中查看 Console。
+- 如当前选区报错，先用普通矩形选区测试，排除全选、空选区、快速蒙版和特殊通道。请记录 PS、系统版本、文档模式、尺寸、操作步骤及第一条完整错误。
 - 仓库开发者可在根目录使用 Node.js 22，运行 npm ci 和 npm run test:glass，重新生成 photoshop/dist/VecForge-Glass-UXP.zip。不要加载源码目录的 manifest，开发时加载 dist 内的 manifest。
 
 [Adobe 加载说明](https://developer.adobe.com/photoshop/uxp/2022/guides/devtool/udt-walkthrough/) · [Imaging API](https://developer.adobe.com/photoshop/uxp/2022/ps-reference/media/imaging)
