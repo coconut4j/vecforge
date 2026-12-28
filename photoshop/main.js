@@ -4,19 +4,18 @@ import { canvasPreview } from './canvas-preview';
 import { panelPreview } from './panel-preview';
 import { range, cancelDrag } from './panel-range';
 import { defaults, titles, glass, shards, layout, processEffect } from './studio-model';
-import { createLensPanel } from './panel-lens';
+import { createLensPanel, glassLooks } from './panel-lens';
 const { app, core, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
 const states = titles.map((_, i) => panelDefaults(i));
 const bindings = titles.map(() => ({}));
 const LENS = 'lens';
 const lensPanel = createLensPanel(lensChanged);
-let tabsExpanded = false,
-  advanced = false;
+let advanced = false;
 function panelDefaults(i) {
   return i === shards ? { ...defaults(i), glint: 55 } : defaults(i);
 }
-let mode = shards,
+let mode = LENS,
   busy = false,
   docID,
   fields = [];
@@ -51,22 +50,37 @@ const preview = panelPreview(
 function fitPanelHeight() {
   preview.fit();
 }
-const label = (i) =>
-  ({ [LENS]: '液态玻璃', [glass]: '玻璃轮廓', 1: '贴图置换', 6: '人景合成', 5: '线描网点' })[i] || titles[i];
+function selectTool(next) {
+  if (busy) return;
+  syncDocument();
+  mode = next;
+  if (mode === shards && !bindings[shards].source && docID != null) {
+    const layers = app.activeDocument.activeLayers;
+    if (layers?.length === 1 && layers[0].kind !== constants.LayerKind.GROUP) {
+      bindings[shards].source = { id: layers[0].id, name: layers[0].name };
+    }
+  }
+  render();
+  el('scroll').scrollTop = 0;
+}
 function drawTabs() {
-  const ids = [LENS, shards, 4, glass, 6, 5, 2, 0, 1, 3];
-  const tab = (i, cls = 'tab') =>
-    `<div class="${cls}${mode === i ? ' active' : ''}" id="tab${i}">${label(i)}</div>`;
-  const more = mode !== LENS && mode !== shards;
-  const menuLabel = tabsExpanded ? '收起 ▴' : (more ? label(mode) : '更多') + ' ▾';
-  el('tabs').innerHTML =
-    '<div class="row"><div class="segments">' +
-    tab(LENS) + tab(shards) +
-    `<div class="tab${more ? ' active' : ''}" id="tabmore">${menuLabel}</div></div>` +
-    '<div class="link action" id="vectors" title="置入 SVG 素材">SVG</div></div>' +
-    (tabsExpanded
-      ? '<div class="options menu">' + ids.slice(2).map((i) => tab(i, 'chip')).join('') + '</div>'
-      : '');
+  const glassTool = mode !== shards;
+  el('tabs').innerHTML = `<div class="row">
+    <div class="segments">
+      <div class="tab${glassTool ? ' active' : ''}" id="tablens">液态玻璃</div>
+      <div class="tab${glassTool ? '' : ' active'}" id="tab${shards}">破碎效果</div>
+    </div>
+    <div class="link action" id="vectors">SVG 素材</div>
+  </div>` + (glassTool ? `<div class="row modes">
+    <div class="tab${mode === LENS ? ' current' : ''}" id="freeGlass">自由形状</div>
+    <div class="tab${mode === glass ? ' current' : ''}" id="tab${glass}">图层与选区</div>
+  </div>` : '');
+  el('tablens').addEventListener('click', () => selectTool(LENS));
+  el('tab' + shards).addEventListener('click', () => selectTool(shards));
+  if (glassTool) {
+    el('freeGlass').addEventListener('click', () => selectTool(LENS));
+    el('tab' + glass).addEventListener('click', () => selectTool(glass));
+  }
   el('vectors').addEventListener('click', async () => {
     if (busy) return;
     if (syncDocument()) render();
@@ -80,22 +94,6 @@ function drawTabs() {
       busy = false;
     }
   });
-  el('tabmore').addEventListener('click', () => {
-    if (busy) return;
-    tabsExpanded = !tabsExpanded;
-    preview.hideForMenu(tabsExpanded);
-    drawTabs();
-  });
-  for (const i of tabsExpanded ? ids : ids.slice(0, 2)) {
-    el('tab' + i).addEventListener('click', () => {
-      if (busy) return;
-      mode = i;
-      tabsExpanded = false;
-      syncDocument();
-      render();
-      el('scroll').scrollTop = 0;
-    });
-  }
 }
 function documentNow() {
   if (!app.documents.length) throw Error('请先打开 RGB 8 位文档。');
@@ -153,7 +151,6 @@ function resolve() {
   return result;
 }
 function render() {
-  tabsExpanded = false;
   clearTimeout(lensTimer);
   cancelDrag();
   preview.stop();
@@ -189,8 +186,13 @@ function render() {
   const config = layout(mode, p, mode === shards ? () => '' : options, button, render);
   let { head, extra, list, note } = config;
   let details = '';
+  if (mode === glass) {
+    head = '<div class="options quick">' + glassLooks.map(([name, values], i) =>
+      button('look' + i, name, () => { Object.assign(p, values); render(); }),
+    ).join('') + '</div>' + head;
+  }
   if (mode === shards) {
-    head = options('type', ['三角', '方块', '切片', '拖尾', '扩散']);
+    head = '<div class="title">破碎方式</div>' + options('type', ['三角', '方块', '切片', '拖尾', '扩散']);
     const quick = [];
     const shortcut = (key, name, values) =>
       quick.push(
@@ -211,7 +213,12 @@ function render() {
         fade: 8,
         glint: 95,
       }));
+      shortcut('burst', '爆裂', () => ({
+        type: 0, impact: p.impact || [0.5, 0.5], length: 52, count: 245, start: 12,
+        spread: 85, turn: 88, fade: 28, glint: 72,
+      }));
       shortcut('dust', '粉碎', () => ({
+        impact: undefined,
         length: 64,
         count: 470,
         start: 45,
@@ -220,13 +227,15 @@ function render() {
         fade: 64,
         glint: 10,
       }));
+      head += '<div class="options quick">' + quick.join('') + '</div>';
+      quick.length = 0;
       list.push(['glint', '切面光 %', 0, 100]);
     }
     if (p.type !== 4) {
       shortcut('reverse', '反向', () => ({ angle: p.angle < 0 ? p.angle + 180 : p.angle - 180 }));
       shortcut('shuffle', '换一组', () => ({ seed: (p.seed % 999) + 1 }));
     }
-    if (!advanced) note = p.only ? '仅输出特效，保留原层。' : '无选区时隐藏原层，有选区时保留。';
+    if (p.type < 3 && refs.source) head += '<div class="hint note">点击预览定位中心，拖动设置方向和距离。</div>';
     extra = quick.length ? '<div class="options quick">' + quick.join('') + '</div>' : '';
     if (p.type < 3) {
       extra +=
@@ -258,9 +267,10 @@ function render() {
     }
     const primary = ['angle', 'length', 'count', 'start', 'spread', 'bands', 'gap', 'width', 'fade'];
     const common = (key) => primary.includes(key) && (p.type >= 3 || key !== 'fade');
-    details = button(
+    const secondary = list.filter(([key]) => !common(key));
+    if (secondary.length) details = button(
       'advanced',
-      (advanced ? '▴ 收起' : '▾ 更多参数') + ' · ' + (p.only ? '仅特效' : '完整效果'),
+      advanced ? '收起高级参数 ▴' : '高级参数 ▾',
       () => {
         advanced = !advanced;
         render();
@@ -269,11 +279,10 @@ function render() {
     );
     if (advanced)
       details +=
-        options('only', ['完整效果', '仅特效']) +
-        list
-          .filter(([key]) => !common(key))
+        secondary
           .map((spec) => range(spec, p, events, preview.update))
           .join('');
+    details += options('only', ['完整效果', '仅特效']);
     list = list.filter(([key]) => common(key));
   }
   fields = config.fields;
@@ -294,13 +303,14 @@ function render() {
   // UXP lays out block children like a flex row, so stack everything explicitly.
   el('content').innerHTML =
     '<div class="panel">' +
+    (mode === glass ? head : '') +
     fields
       .map(
         ([key, label], i) =>
           `<div class="slot"><div class="layer"><div class="sheet"></div><div class="sheet front"></div></div><div class="info"><div class="label">${label}</div><div class="value" id="value${key}"></div></div>${i === 0 ? swap : ''}${button('bind' + key, refs[key] ? '换绑' : '绑定', () => bind(key), 'link action')}</div>`,
       )
       .join('') +
-    head +
+    (mode === shards ? head : '') +
     extra +
     '<div class="title">调整参数</div><div class="group">' +
     list.map((spec) => range(spec, p, events, preview.update)).join('') +
@@ -317,7 +327,7 @@ function render() {
     el(id).addEventListener(event || 'click', (e) => {
       if (!busy) fn(e);
     });
-  el('apply').textContent = '生成' + label(mode);
+  el('apply').textContent = mode === glass ? '生成玻璃' : '生成破碎效果';
   el('live').style.display = 'flex';
   el('live').disabled = !ready;
   el('apply').disabled = !ready;
@@ -419,10 +429,6 @@ async function adjustCanvas() {
   if (busy) return;
   if (syncDocument()) return render();
   const lens = mode === LENS;
-  if (tabsExpanded) {
-    tabsExpanded = false;
-    drawTabs();
-  }
   busy = true;
   cancelDrag();
   clearTimeout(lensTimer);
@@ -489,11 +495,6 @@ async function apply() {
   if (syncDocument()) {
     render();
     return;
-  }
-  if (tabsExpanded) {
-    tabsExpanded = false;
-    drawTabs();
-    preview.hideForMenu(false);
   }
   if (mode === LENS) return applyLens();
   busy = true;

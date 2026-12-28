@@ -1,3 +1,5 @@
+import { popStarClusterGenerator } from '../src/generators/popStarCluster';
+import { dotMatrixGenerator } from '../src/generators/dotMatrix';
 import { halftoneGenerator } from '../src/generators/halftone';
 import { dashLineGenerator } from '../src/generators/dashLine';
 import { raysGenerator } from '../src/generators/rays';
@@ -24,6 +26,26 @@ const kinds = [
       ['dashLen', '段长', 5, 65],
       ['unitGap', '间隔', 3, 55],
       ['angle', '角度', -90, 90],
+    ],
+  ],
+  [
+    '点阵',
+    dotMatrixGenerator,
+    [
+      ['spacing', '点距', 32, 74],
+      ['dotSize', '底点大小', 2, 9],
+      ['activeSize', '节点大小', 5, 16],
+      ['lineWidth', '连线宽度', 1, 9],
+    ],
+  ],
+  [
+    '波普星带',
+    popStarClusterGenerator,
+    [
+      ['starCount', '数量', 5, 30],
+      ['starSize', '尺寸', 40, 168],
+      ['beltSpread', '散落范围', 0, 180],
+      ['outlineRings', '描边层数', 1, 4],
     ],
   ],
   [
@@ -77,9 +99,36 @@ const variants = [
     ['圆环', 'circle'],
     ['矩形', 'rect'],
   ],
+  [
+    ['圆点', 'circle'],
+    ['方块', 'square'],
+    ['十字', 'cross'],
+    ['蜂窝', 'honeycomb'],
+  ],
+  [
+    ['闪电', 'starLightning'],
+    ['五星', 'popFive'],
+    ['爆炸星', 'punkBurst'],
+    ['甜心', 'sweetMix'],
+  ],
 ];
 
-export function vectorSvg(index, seed, variant, color, parameters = {}) {
+function circuit(seed) {
+  const gen = dotMatrixGenerator;
+  return gen.onRandomize({ ...gen.defaultParams }, gen.defaultParams, createRng(seed)).interactiveState;
+}
+
+function matrixParams(variant, color, values) {
+  const style = variants[2][variant][1];
+  return {
+    ...dotMatrixGenerator.defaultParams, ...values,
+    layout: style === 'honeycomb' ? 'honeycomb' : 'matrix',
+    dotShape: style === 'honeycomb' ? 'circle' : style,
+    activeColor: color, baseColor: color, baseOpacity: 0.7,
+  };
+}
+
+export function vectorSvg(index, seed, variant, color, parameters = {}, matrixState) {
   const [, generator] = kinds[index];
   const p = {
     ...generator.defaultParams,
@@ -90,7 +139,8 @@ export function vectorSvg(index, seed, variant, color, parameters = {}) {
     customC1: color,
     ...parameters,
   };
-  if (index === 2 && parameters.randomLen == null) p.randomLen = 35;
+  if (generator === popStarClusterGenerator) p.popStyle = variants[index][variant][1];
+  if (generator === raysGenerator && parameters.randomLen == null) p.randomLen = 35;
   if (index === 0)
     Object.assign(p, {
       gradType: 'scatter',
@@ -106,7 +156,13 @@ export function vectorSvg(index, seed, variant, color, parameters = {}) {
       Array.from({ length: 15 }, () => ['-', '·', '·', '--', '---', '_'][Math.floor(random() * 6)]).join(' ');
     Object.assign(p, { carrier: variants[1][variant][1], colorMode: 'solid', alternateRows: false });
   }
-  if (index === 3) p.palette = 'custom';
+  if (generator === particleDriftGenerator) p.palette = 'custom';
+  if (generator === dotMatrixGenerator) {
+    const state = matrixState || circuit(seed);
+    return generator.buildScene(matrixParams(variant, color, parameters), {
+      interactiveState: { ...state, pendingStartKey: null },
+    }).toSvgString();
+  }
   return generator.buildScene(p, { images: {}, canvasWidth: 1000, canvasHeight: 1000 }).toSvgString();
 }
 
@@ -169,10 +225,12 @@ export async function vectorDialog(doc) {
     variant = 0,
     color = colors[0],
     values = {},
+    matrixState,
+    tool = 'connect',
     chosen,
     timer;
   function svg() {
-    return vectorSvg(index, seed, variant, color, values);
+    return vectorSvg(index, seed, variant, color, values, matrixState);
   }
   function refresh() {
     clearTimeout(timer);
@@ -182,25 +240,30 @@ export async function vectorDialog(doc) {
   function draw() {
     clearTimeout(timer);
     const [, gen, list] = kinds[index];
-    const row = (items, active, prefix) =>
+    const matrix = gen === dotMatrixGenerator;
+    const row = (items, active, prefix) => !items.length ? '' :
       '<div class="options">' +
       items
         .map(
           ([label], i) =>
-            `<div class="chip ${i === active ? 'active' : ''}" style="${prefix === 'kind' ? 'width:29%' : ''}" id="svg-${prefix}${i}">${label}</div>`,
+            `<div class="chip ${i === active ? 'active' : ''}" style="${prefix === 'kind' ? 'width:21%' : ''}" id="svg-${prefix}${i}">${label}</div>`,
         )
         .join('') +
       '</div>';
     dialog.innerHTML = `<div class="dialog" style="width:340px">
     <div class="title">SVG 素材 · 嵌入智能对象</div>${row(kinds, index, 'kind')}
-    <div style="display:flex;justify-content:center;align-items:center;background:#38383a;border-radius:10px;height:155px"><img id="svg-image" style="width:150px;height:150px"/></div>
+    <div style="display:flex;justify-content:center;align-items:center;background:#38383a;border-radius:10px;height:${matrix ? 240 : 164}px"><img id="svg-image" style="width:${matrix ? 240 : 160}px;height:${matrix ? 240 : 160}px"/></div>
+    ${matrix ? '<div class="row"><div class="info hint" id="svg-guide"></div><div class="link" id="svg-tool"></div><div class="link" id="svg-clear">清空</div></div>' : ''}
     ${row(variants[index] || [], variant, 'variant')}
     <div class="row">${colors.map((c, i) => `<div id="svg-color${i}" class="swatch${color === c ? ' selected' : ''}" style="background:${c}"></div>`).join('')}</div>
-    ${list.map(([key, label, min, max]) => `<sp-slider id="svg-${key}" style="width:300px" min="${min}" max="${max}" value="${values[key] ?? (key === 'randomLen' ? 35 : gen.defaultParams[key])}"><sp-label slot="label">${label}</sp-label></sp-slider>`).join('')}
+    <div id="svg-tools">${list.map(([key, label, min, max]) => `<sp-slider id="svg-${key}" style="width:300px;flex-shrink:0" min="${min}" max="${max}" value="${values[key] ?? (key === 'randomLen' ? 35 : gen.defaultParams[key])}"><sp-label slot="label">${label}</sp-label></sp-slider>`).join('')}</div>
     <div class="row"><div id="svg-seed" class="hint"></div><div class="link" id="svg-next">换一组</div><div class="info"></div><sp-button id="svg-cancel">取消</sp-button><sp-button variant="cta" id="svg-place">置入图层</sp-button></div></div>`;
     const click = (id, fn) => el(id).addEventListener('click', fn);
     kinds.forEach((_, i) =>
       click('kind' + i, () => {
+        if (i === index) return;
+        matrixState = undefined;
+        tool = 'connect';
         index = i;
         variant = 0;
         values = {};
@@ -226,8 +289,41 @@ export async function vectorDialog(doc) {
           clearTimeout(timer);
           timer = setTimeout(refresh, 60);
         });
+    if (matrix) {
+      const guide = () => {
+        el('guide').textContent = tool === 'erase' ? '点节点删除相连线段' :
+          matrixState?.pendingStartKey ? '点击终点，再点起点取消' : '依次点两个节点连线';
+        el('tool').textContent = tool === 'erase' ? '改为连线' : '改为擦除';
+      };
+      guide();
+      click('tool', () => {
+        tool = tool === 'connect' ? 'erase' : 'connect';
+        if (matrixState) matrixState.pendingStartKey = null;
+        guide();
+      });
+      click('clear', () => {
+        matrixState = dotMatrixGenerator.onAction('clearAll').interactiveState;
+        guide();
+        refresh();
+      });
+      el('image').addEventListener('pointerdown', (e) => {
+        const rect = el('image').getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const next = gen.onCanvasInteract({
+          type: 'pointerdown',
+          x: 1000 * (e.clientX - rect.left) / rect.width,
+          y: 1000 * (e.clientY - rect.top) / rect.height,
+        }, { ...matrixParams(variant, color, values), drawMode: tool }, matrixState || circuit(seed));
+        if (!next) return;
+        matrixState = next;
+        guide();
+        refresh();
+      });
+    }
     click('next', () => {
+      matrixState = undefined;
       seed = (seed % 9999) + 1;
+      if (matrix) return draw();
       refresh();
     });
     click('cancel', () => dialog.close());

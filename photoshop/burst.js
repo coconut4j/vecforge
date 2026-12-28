@@ -65,15 +65,29 @@ function pixels(src, mask, w, h, box, p, only) {
       fill(rotated, w, h, (x, y, k) => {
         const a = x + 0.5 - dx,
           b = y + 0.5 - dy;
-        const sx = Math.floor(cos * a + sin * b),
-          sy = Math.floor(-sin * a + cos * b);
-        if (sx < 0 || sx >= w || sy < 0 || sy >= h) return;
-        const i = sy * w + sx;
-        if (!mask[i]) return;
-        out[k] = src[4 * i];
-        out[k + 1] = src[4 * i + 1];
-        out[k + 2] = src[4 * i + 2];
-        out[k + 3] = mask[i] * alpha;
+        // Sample rotating fragments in premultiplied colour. A transparent
+        // neighbour contributes no RGB, even when its stored colour is black.
+        const sx = cos * a + sin * b - 0.5, sy = -sin * a + cos * b - 0.5;
+        if (sx <= -1 || sx >= w || sy <= -1 || sy >= h) return;
+        const u = Math.floor(sx), v = Math.floor(sy);
+        const fx = sx - u, fy = sy - v;
+        const i = Math.max(0, v) * w + Math.max(0, u);
+        const right = u >= 0 && u + 1 < w ? 1 : 0;
+        const down = v >= 0 && v + 1 < h ? w : 0;
+        const leftWeight = u < 0 ? 0 : 1 - fx, rightWeight = u + 1 < w ? fx : 0;
+        const topWeight = v < 0 ? 0 : 1 - fy, bottomWeight = v + 1 < h ? fy : 0;
+        const q0 = mask[i] * leftWeight * topWeight,
+          q1 = mask[i + right] * rightWeight * topWeight,
+          q2 = mask[i + down] * leftWeight * bottomWeight,
+          q3 = mask[i + down + right] * rightWeight * bottomWeight;
+        const coverage = q0 + q1 + q2 + q3;
+        if (coverage * alpha < 0.5) return;
+        for (let c = 0; c < 3; c++) {
+          const j = 4 * i + c;
+          out[k + c] = Math.round((src[j] * q0 + src[j + 4 * right] * q1 +
+            src[j + 4 * down] * q2 + src[j + 4 * (right + down)] * q3) / coverage);
+        }
+        out[k + 3] = Math.round(coverage * alpha);
         if (!edges) return;
         let nearest = bevel,
           light = 0;

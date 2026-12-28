@@ -139,10 +139,6 @@ export function panelPreview(render, direction) {
     img.style.display = 'none';
     return worker;
   }
-  function hideForMenu(hidden) {
-    el('monitor').style.display = active && !hidden ? 'flex' : 'none';
-    if (!hidden && active) fit();
-  }
   function show(ready, keepOriginal = false) {
     stop();
     if (!ready) return;
@@ -179,5 +175,5 @@ export function panelPreview(render, direction) {
     folded = !folded;
     show(true, true);
   });
-  return { show, stop, update, fit, hideForMenu };
+  return { show, stop, update, fit };
 }

@@ -94,8 +94,8 @@ vm.runInNewContext(await load('main.js'), {
     querySelectorAll: () => [{ checked: true, getAttribute: () => shape }],
   },
 });
-assert.equal(controls.apply.disabled, true);
-controls.tabmore.click();
+assert.equal(controls.apply.textContent, '创建外观图层');
+assert.equal(controls.tabmore, undefined);
 controls.tab7.click();
 controls.shape2.click();
 controls.bindsource.click();
@@ -612,27 +612,16 @@ console.log('Seven live previews, pyramid alignment, cache, cancel and full reso
     doc.activeLayers = [l];
     controls['bind' + key].click();
   };
-  controls.tabmore.click();
-  controls.tab4.click();
-  bind('front', art);
-  bind('source', art);
-  assert.equal(controls.apply.disabled, true);
-  bind('source', text);
-  controls.swap.click();
-  assert.match(controls.valuesource.textContent, /#101/);
-  assert.match(controls.valuefront.textContent, /#102/);
-  controls.swap.click();
-  doc.activeLayers = [other];
-  await controls.apply.click();
-  assert.deepEqual(sampled.splice(0), [102, 101], controls.status.textContent);
-  assert.deepEqual(moved.pop(), [101, 'after'], controls.status.textContent);
-  assert.equal(text.visible, false);
-  text.visible = true;
-  controls.tabmore.click();
+  controls.tablens.click();
   controls.tab7.click();
   controls.reset.click();
   bind('silhouette', text);
+  bind('source', text);
+  assert.match(controls.status.textContent, /不同的图层/);
   bind('source', bg);
+  controls.swap.click();
+  assert.match(controls.valuesource.textContent, /#102/);
+  controls.swap.click();
   doc.activeLayers = [other];
   await controls.apply.click();
   assert.deepEqual(sampled.splice(0), [102, 2], controls.status.textContent);
@@ -651,11 +640,11 @@ console.log('Seven live previews, pyramid alignment, cache, cancel and full reso
   doc.id++;
   tick();
   assert.equal(controls.apply.disabled, true);
-  controls.tabmore.click();
-  controls.tab4.click();
+  controls.tablens.click();
+  controls.tab7.click();
   assert.equal(controls.valuesource.textContent, '未绑定');
   console.log(
-    'Panel bindings passed: nested wrap, silhouette glass, alpha burst, duplicate, deletion and document switch',
+    'Panel bindings passed: nested silhouette glass, alpha burst, duplicate, deletion and document switch',
   );
 }
 

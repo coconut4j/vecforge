@@ -10,6 +10,11 @@ import { writePixels } from './engine';
 import { defaults, glassSliders } from './studio-model';
 
 const { constants } = require('photoshop');
+export const glassLooks = [
+  ['清透', { bend: 13, depth: 11, frost: 0, dispersion: 4, light: 235, shine: 85, shadow: 38 }],
+  ['磨砂', { bend: 8, depth: 16, frost: 28, dispersion: 1, light: 220, shine: 62, shadow: 25 }],
+  ['水晶', { bend: 22, depth: 21, frost: 0, dispersion: 18, light: 250, shine: 158, shadow: 48 }],
+];
 const shapes = ['椭圆', '圆角矩形', '胶囊'];
 const lookKeys = [
   'shape',
@@ -153,6 +158,13 @@ export function createLensPanel(onChange) {
       change();
     };
     root.innerHTML = `<div class="panel">
+      <div class="options quick">${glassLooks.map(([name, values], i) =>
+        btn('look' + i, name, () => {
+          Object.assign(p, values);
+          draw();
+          change();
+        }, 'chip'),
+      ).join('')}</div>
       <div class="hint" id="lensSize"></div>
       <div class="options">${shapes.map((name, i) =>
         btn('lensshape' + i, name, () => setShape(i), p.shape === 5 + i ? 'chip active' : 'chip'),
@@ -166,9 +178,9 @@ export function createLensPanel(onChange) {
         </div>
         ${p.shape === 5 ? slider(['roundness', '弧度 %', 0, 100]) : corner}
       </div>
-      <div class="title">外观</div>
+      <div class="title">边缘与高光</div>
       <div class="group">${[2, 5, 6].map((i) => slider(glassSliders[i])).join('')}</div>
-      <div class="title">折射 · 生成时生效</div>
+      <div class="title">折射与投影 · 预览或生成时生效</div>
       <div class="group">${[1, 3, 4, 7].map((i) => slider(glassSliders[i])).join('')}</div>
     </div>`;
     el('lensSize').textContent = infoText(liveBox);

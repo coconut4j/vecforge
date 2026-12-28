@@ -184,9 +184,17 @@ vm.runInNewContext(code, {
 });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The persistent panel starts on shatter. Every preview must be read-only.
+// Glass opens first. Presets keep the current dimensions and need no document writes.
+assert.equal(controls.tabmore, undefined);
+controls.look1.click();
+assert.equal(controls.numfrost.value, '28');
+controls.look2.click();
+assert.equal(controls.numdispersion.value, '18');
+controls.look0.click();
+assert.equal(controls.numfrost.value, '0');
 doc.activeLayers = [doc.layers[0]];
-controls.bindsource.click();
+controls.tab8.click();
+assert.match(controls.valuesource.textContent, /#2/);
 await wait(90);
 assert.equal(controls.proof.src, 'data:image/jpeg;base64,frame1');
 assert.equal(reads, 1);
@@ -212,6 +220,8 @@ docEvents.pointerup({ clientX: 110 });
 await wait(80);
 assert.equal(controls.numcount.value, '480');
 assert.equal(proofs.length, 5, 'coalesces rapid slider movement');
+controls.burst.click();
+assert.equal(controls.numlength.value, '52');
 controls.crystal.click();
 controls.advanced.click();
 assert.equal(controls.numglint.value, '95');
@@ -465,8 +475,7 @@ assert.equal(original.visible, false);
 assert.match(doc.layers[0].name, /定向破碎/);
 doc.layers = [original];
 original.visible = true;
-controls.tabmore.click();
-controls.tab0.click();
+controls.tab8.click();
 controls.bindsource.click();
 const dismiss = controls.live.click();
 await wait(90);
@@ -528,25 +537,23 @@ const foreground = {
   bounds: { left: 55, top: 15, right: 110, bottom: 85 },
 };
 doc.layers = [foreground, original];
-for (const mode of [1, 2, 3, 4, 5, 6, 7]) {
-  controls.tabmore.click();
-  controls['tab' + mode].click();
+{
+  controls.tablens.click();
+  controls.tab7.click();
   doc.activeLayers = [foreground];
-  if (mode === 7) controls.bindsilhouette.click();
-  if (mode === 1) controls.bindmap.click();
-  if (mode === 4 || mode === 6) controls.bindfront.click();
-  doc.activeLayers = [mode === 2 ? foreground : original];
+  controls.bindsilhouette.click();
+  doc.activeLayers = [original];
   controls.bindsource.click();
   const live = controls.live.click();
   await wait(120);
-  assert.equal(doc.layers.length, 3, 'mode ' + mode + ': ' + controls.status.textContent);
-  if (mode === 1 || mode === 3) assert.equal(original.visible, false);
+  assert.equal(doc.layers.length, 3, controls.status.textContent);
+  assert.equal(foreground.visible, false);
   controls['live-cancel'].click();
   await live;
   assert.deepEqual(doc.layers, [foreground, original]);
   assert.ok(original.visible && foreground.visible);
 }
-console.log('Remaining seven effect workspaces previewed and rolled back');
+console.log('Custom glass previewed and rolled back');
 let finishWrite, reportStart;
 const started = new Promise((resolve) => {
   reportStart = resolve;
@@ -610,7 +617,7 @@ ps.action = {
 };
 const vector = controls.vectors.click();
 const svg = () => decodeURIComponent(controls['svg-image'].src.split(',')[1]);
-for (let i = 0; i < 6; i++) {
+for (let i = 0; i < 8; i++) {
   controls['svg-kind' + i].click();
   const first = svg();
   assert.match(first, /^<svg /);
@@ -619,6 +626,20 @@ for (let i = 0; i < 6; i++) {
   controls['svg-next'].click();
   assert.notEqual(svg(), first, 'seed variation ' + i);
 }
+controls['svg-kind2'].click();
+controls['svg-clear'].click();
+const emptyMatrix = svg();
+const matrixImage = controls['svg-image'];
+matrixImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 1000 });
+matrixImage.pointerdown({ clientX: 500, clientY: 500 });
+matrixImage.pointerdown({ clientX: 608, clientY: 500 });
+assert.notEqual(svg(), emptyMatrix);
+const connected = svg();
+controls['svg-tool'].click();
+matrixImage.pointerdown({ clientX: 500, clientY: 500 });
+assert.notEqual(svg(), connected);
+controls['svg-clear'].click();
+assert.equal(svg(), emptyMatrix);
 controls['svg-kind1'].click();
 controls['svg-variant2'].click();
 const chosen = svg();
@@ -636,5 +657,5 @@ assert.equal(deleted, 2);
 assert.equal(commits.at(-1), false);
 assert.match(controls.status.textContent, /place failed/);
 console.log(
-  'SVG: six random generators, embedded smart object, history rollback and temporary cleanup passed',
+  'SVG: eight random generators, embedded smart object, history rollback and temporary cleanup passed',
 );

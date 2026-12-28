@@ -129,7 +129,10 @@ function lensField(w, h, cx, cy, a, b, p) {
           dy = v / b;
         const t = (dx ** power + dy ** power) ** (1 / power);
         const slope = t === 0 ? 0 : Math.hypot((dx / t) ** (power - 1) / a, (dy / t) ** (power - 1) / b);
-        f[y * w + x] = slope ? (1 - t) / slope : Math.min(a, b);
+        // Near a long ellipse's axis the radial estimate can overshoot the
+        // short edge and produce discontinuous refraction at the centre.
+        const radial = slope ? (1 - t) / slope : Math.min(a, b);
+        f[y * w + x] = Math.min(radial, a - u, b - v);
       } else {
         const i = u - a + r,
           j = v - b + r;
