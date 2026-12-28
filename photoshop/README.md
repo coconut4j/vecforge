@@ -1,19 +1,19 @@
-# VecForge Studio 0.8.0 · Photoshop 常驻面板版
+# VecForge Studio 0.9.0 · Photoshop 常驻面板版
 
-Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass_0.8.0` 文件夹复制到 Photoshop 的 UXP 外部插件目录，再在首选项里勾选「启用开发者模式」并重启 Photoshop 即可；不需要 Creative Cloud 或 UXP Developer Tool。包内 main.js 已包含效果引擎，无需安装 Node.js。SVG 置入使用插件临时目录，完成后清理，无需外部目录访问权限。已做模拟测试，尚未在 Photoshop 实机验证。
+Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass_0.9.0` 文件夹复制到 Photoshop 的 UXP 外部插件目录，再在首选项里勾选「启用开发者模式」并重启 Photoshop 即可；不需要 Creative Cloud 或 UXP Developer Tool。包内 main.js 已包含效果引擎，无需安装 Node.js。SVG 置入使用插件临时目录，完成后清理。波普图片采样仅通过文件选择器访问指定文件。已做模拟测试，尚未在 Photoshop 实机验证。
 
 ## 安装（复制文件夹即可）
 
 升级时先退出 Photoshop，把旧版同名插件文件夹移出 External，再复制新版本。
 
-1. 解压 `VecForge-Glass-UXP.zip`，里面是一个名为 `site.coconut4j.vecforge.glass_0.8.0` 的文件夹。不要改文件夹名（它是 manifest 的 id + `_` + version）。
+1. 解压 `VecForge-Glass-UXP.zip`，里面是一个名为 `site.coconut4j.vecforge.glass_0.9.0` 的文件夹。不要改文件夹名（它是 manifest 的 id + `_` + version）。
 2. 把整个文件夹复制到 Photoshop 扫描的 UXP 外部插件目录（没有 `External` 就新建）：
    - Windows：`C:\Program Files\Common Files\Adobe\UXP\Plugins\External\`（会弹管理员权限确认）。
      写不进 Program Files 时可以试 `%APPDATA%\Adobe\UXP\Plugins\External\`。
    - macOS：`~/Library/Application Support/Adobe/UXP/Plugins/External/`
 3. Photoshop → 编辑 → 首选项 → 增效工具（Plugins）→ 勾选「启用开发者模式 / Enable Developer Mode」。完全退出 Photoshop 再重新打开（设置重启后生效）。
 4. 菜单「增效工具 / Plugins → VecForge Studio」打开面板，把面板标签拖到图层面板旁停靠。之后随 Photoshop 启动常驻，不用再运行任何脚本。
-5. 卸载：删除 External 下的 `site.coconut4j.vecforge.glass_0.8.0` 文件夹。
+5. 卸载：删除 External 下的 `site.coconut4j.vecforge.glass_0.9.0` 文件夹。
 
 > 备用加载方式：UXP Developer Tool → Add Plugin → 选择该文件夹里的 `manifest.json` → Load。同一个文件夹，未签名插件同样需要开发者模式。
 
@@ -25,9 +25,13 @@ Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass
 
 ## SVG 素材
 
-打开文档后点顶部「SVG 素材」，无需绑定图层。可选波普圆点、虚点线、点阵、波普星带、放射线、粒子飘带、漫画集中线或撞色碎片。调整参数、颜色或点「换一组」，然后点「置入图层」。每次创建一个嵌入 SVG 的智能对象，可用自由变换缩放。各图元不会拆成独立的 Photoshop 形状层。
+打开文档后点「SVG 素材」。八个生成器共用网页版的参数定义、预设、随机生成和画布交互。切换素材保留本次编辑状态，关闭窗口后清空。点「置入智能对象」将当前图形嵌入文档，编辑辅助线不会写入。可用 Photoshop 自由变换缩放，图元不会拆成独立形状层。
 
-点阵支持圆点、方块、十字、蜂窝四种样式。在预览上依次点击两个节点即可连线，再点同一起点取消。点「改为擦除」后点击节点可删除相连线段。「清空」保留底点，「换一组」会替换当前连线。
+- **波普圆点**支持图片明暗采样与自定义轮廓。可选当前图层、已打开的文档或「选择图片…」。文件用 Photoshop 临时打开采样，已有文档不会被关闭。支持的格式取决于 Photoshop 解码能力。
+- **虚点线**可输入节奏序列，拉动端点、手绘曲线或点选折线。**点阵**支持两点连线、点选切换、涂抹与擦除。
+- **波普星带**与**撞色碎片**可拖动锚点，按 Alt / Option 点击删除节点。**放射线**可点选射线，**粒子飘带**可手绘路径，**漫画集中线**可移动焦点和留白控制环。
+- **渐隐**支持整体羽化、逐个渐变、图元渐隐和稀疏消散。试用「虚点线 → 预设 → 双色流星」，再在「渐隐」调整方向、清晰保留区域与末端不透明度。波普圆点、漫画集中线及波普星带在拖动几何参数时可暂时省略逐个渐变，停止后细化，置入始终使用完整效果。
+- 滚轮缩放，空格拖动平移，点缩放比例复位。R 随机生成，Ctrl / Cmd + Z 撤销，加 Shift 重做。随机时可以锁定配色或结构。
 
 ## 在 Photoshop 画布上调节
 
@@ -72,7 +76,7 @@ Photoshop 25+ 的 UXP 常驻面板。解压后把 `site.coconut4j.vecforge.glass
 
 ## 排错与反馈
 
-- 加载失败时检查 Photoshop 版本、开发者模式、文件夹名与层级（External 下直接是 `site.coconut4j.vecforge.glass_0.8.0`，里面是 manifest.json / index.html / main.js），并彻底重启 Photoshop。使用 UDT 时可在 Debug 中查看 Console。
+- 加载失败时检查 Photoshop 版本、开发者模式、文件夹名与层级（External 下直接是 `site.coconut4j.vecforge.glass_0.9.0`，里面是 manifest.json / index.html / main.js），并彻底重启 Photoshop。使用 UDT 时可在 Debug 中查看 Console。
 - 如当前选区报错，先用普通矩形选区测试，排除全选、空选区、快速蒙版和特殊通道。请记录 PS、系统版本、文档模式、尺寸、操作步骤及第一条完整错误。
 - 仓库开发者可在根目录使用 Node.js 22，运行 npm ci 和 npm run test:glass，重新生成 photoshop/dist/VecForge-Glass-UXP.zip。不要加载源码目录的 manifest，开发时加载 dist 内的 manifest。
 

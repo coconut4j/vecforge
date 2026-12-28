@@ -27,8 +27,20 @@ footer {border-top:1px solid #38383a;padding-top:4px}
 .modes .current {color:#82c4ff;border-color:#409cff;font-weight:bold}
 .segments .tab {min-height:29px;font-size:12px}
 #advanced {text-align:center;margin:4px 0}
-#svg-image {cursor:pointer}
-#svg-tools {max-height:245px;overflow:auto;display:flex;flex-direction:column}
+#svg-image {cursor:crosshair;position:absolute;flex-shrink:0}
+#svg-stage {position:relative;width:360px;height:360px;overflow:hidden;background:#39393d;border-radius:10px}
+#svg-tools,.v-stack,.v-field {display:flex;flex-direction:column}
+#svg-tools {height:480px;overflow:auto;background:#1c1c1e;border-radius:10px;padding:0 9px}
+#svg-tools .chip {flex-shrink:0;padding:5px}
+#svg-tools sp-slider {width:100%;flex-shrink:0}
+.v-field {flex-shrink:0;padding:7px 0;border-bottom:1px solid #38383a}
+.v-label {color:#e7e7eb;margin:3px 1px}
+.v-value {width:84px;text-align:right}
+.v-text {width:100%}
+.v-color {width:22px;height:22px;border-radius:6px;margin-right:5px}
+#svg-message {height:46px;overflow:auto}
+#svg-actions {background:#252527;max-height:65px;overflow:auto}
+#svg-kinds {margin:0 0 8px}
 .tab:hover,.chip:hover,.step:hover {background:#454548}
 .active,.active:hover {background:#606064;color:#fff;font-weight:bold}
 .link {color:#70baff;padding:5px;flex-shrink:0}

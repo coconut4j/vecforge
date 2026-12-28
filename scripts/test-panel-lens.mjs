@@ -626,22 +626,77 @@ for (let i = 0; i < 8; i++) {
   controls['svg-next'].click();
   assert.notEqual(svg(), first, 'seed variation ' + i);
 }
-controls['svg-kind2'].click();
-controls['svg-clear'].click();
+const select = key => controls['svg-' + key].click();
+select('kind0');
+select('reset');
+select('gradType-3');
+const unsampled = svg();
+await select('maskImage-layer');
+assert.notEqual(svg(), unsampled);
+select('maskImage-clear');
+assert.equal(svg(), unsampled);
+let closedSample = 0;
+ps.app.documents = [doc];
+uxp.storage.localFileSystem.getFileForOpening = async () => ({ name: 'sample.png' });
+ps.app.open = async () => {
+  ps.app.activeDocument = { id: 931, name: 'sample.png', width: 80, height: 60,
+    closeWithoutSaving() { closedSample++; } };
+  return ps.app.activeDocument;
+};
+await select('maskImage-file');
+assert.equal(closedSample, 1);
+assert.equal(ps.app.activeDocument, doc);
+assert.notEqual(svg(), unsampled);
+ps.app.open = async () => doc;
+await select('maskImage-file');
+assert.equal(closedSample, 1, 'never close an already open document');
+select('kind2');
+select('reset');
+select('action-clearAll');
 const emptyMatrix = svg();
 const matrixImage = controls['svg-image'];
 matrixImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 1000 });
-matrixImage.pointerdown({ clientX: 500, clientY: 500 });
-matrixImage.pointerdown({ clientX: 608, clientY: 500 });
+const tap = (x, y) => {
+  matrixImage.pointerdown({ clientX: x, clientY: y });
+  matrixImage.pointerup({ clientX: x, clientY: y });
+};
+tap(500, 500);
+tap(608, 500);
 assert.notEqual(svg(), emptyMatrix);
 const connected = svg();
-controls['svg-tool'].click();
-matrixImage.pointerdown({ clientX: 500, clientY: 500 });
+select('drawMode-3');
+tap(500, 500);
 assert.notEqual(svg(), connected);
-controls['svg-clear'].click();
+select('undo');
+assert.equal(svg(), connected);
+select('redo');
+assert.notEqual(svg(), connected);
+select('action-clearAll');
 assert.equal(svg(), emptyMatrix);
-controls['svg-kind1'].click();
-controls['svg-variant2'].click();
+select('kind1');
+select('reset');
+select('carrier-1');
+matrixImage.pointerdown({ clientX: 10, clientY: 80 });
+const beforeMoves = svg();
+for (let x = 20; x < 800; x += 5)
+  matrixImage.pointermove({ clientX: x, clientY: 100 + 50 * Math.sin(x / 100) });
+assert.equal(svg(), beforeMoves, 'rapid events must not synchronously rebuild the image');
+matrixImage.pointerup({ clientX: 800, clientY: 110 });
+assert.notEqual(svg(), beforeMoves);
+select('page2');
+select('preset0');
+select('page1');
+assert.equal(svg().match(/<linearGradient /g)?.length, 2);
+assert.match(svg(), /stop-color="#fff520"/);
+assert.match(svg(), /stop-color="#ff1769"/);
+const opacity = controls['svg-track-_fadeMinOpacity'];
+for (let i = 0; i <= 7; i++) { opacity.value = i; opacity.input(); }
+opacity.change();
+assert.match(svg(), /stop-opacity="0.35"/);
+select('_fadeRender-0');
+assert.match(svg(), /scene-fade-mask/);
+select('_fadeRender-1');
+assert.doesNotMatch(svg(), /scene-fade-mask/);
 const chosen = svg();
 controls['svg-place'].click();
 await vector;
@@ -659,3 +714,5 @@ assert.match(controls.status.textContent, /place failed/);
 console.log(
   'SVG: eight random generators, embedded smart object, history rollback and temporary cleanup passed',
 );
+
+await import('./test-vector.mjs');

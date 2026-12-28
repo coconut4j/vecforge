@@ -2,8 +2,9 @@
   "manifestVersion": 5,
   "id": "site.coconut4j.vecforge.glass",
   "name": "VecForge Studio",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "main": "index.html",
+  "requiredPermissions": { "localFileSystem": "request" },
   "host": { "app": "PS", "minVersion": "25.0.0", "data": { "apiVersion": 2 } },
   "entrypoints": [{
     "type": "panel",
