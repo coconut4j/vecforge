@@ -64,13 +64,14 @@ const W = 180,
   H = 100;
 const writes = [];
 const sampled = [];
+let nextLayerId = 42;
 let historyOps = 0,
   reads = 0;
 const proofs = [];
 function createLayer({ name }) {
   const layer = {
     name,
-    id: 42,
+    id: nextLayerId++,
     kind: 'pixel',
     visible: true,
     bounds: { left: 0, top: 0, right: 1, bottom: 1 },
@@ -124,7 +125,7 @@ const ps = {
   imaging: {
     getPixels: async ({ layerID, sourceBounds: b, targetSize }) => {
       reads++;
-      if (layerID == null) sampled.push(findLayer(doc.layers, 42)?.visible);
+      if (layerID == null) sampled.push(doc.layers[0]?.visible);
       const bw = b.right - b.left,
         bh = b.bottom - b.top;
       const tw = Math.max(1, Math.round(targetSize?.width ?? bw)),
@@ -142,6 +143,29 @@ const ps = {
         sourceBounds: { left: b.left, top: b.top, right: b.right, bottom: b.bottom },
         level: 0,
         imageData: { width: tw, height: th, components: 4, getData: async () => data, dispose() {} },
+      };
+    },
+    getSelection: async ({ sourceBounds: b, targetSize }) => {
+      const bw = b.right - b.left,
+        bh = b.bottom - b.top;
+      const tw = Math.max(1, Math.round(targetSize?.width ?? bw)),
+        th = Math.max(1, Math.round(targetSize?.height ?? bh));
+      const data = new Uint8Array(tw * th);
+      const bounds = doc.selection?.bounds;
+      if (bounds)
+        for (let y = 0; y < th; y++)
+          for (let x = 0; x < tw; x++) {
+            const px = b.left + ((x + 0.5) * bw) / tw,
+              py = b.top + ((y + 0.5) * bh) / th;
+            const inside = doc.selection.inside
+              ? doc.selection.inside(px, py)
+              : px >= bounds.left && px < bounds.right && py >= bounds.top && py < bounds.bottom;
+            data[y * tw + x] = inside ? 255 : 0;
+          }
+      return {
+        sourceBounds: { left: b.left, top: b.top, right: b.right, bottom: b.bottom },
+        level: 0,
+        imageData: { width: tw, height: th, components: 1, getData: async () => data, dispose() {} },
       };
     },
     encodeImageData: ({ imageData }) => {
@@ -171,10 +195,13 @@ const ps = {
   },
 };
 
+let tick;
 vm.runInNewContext(code, {
   setTimeout,
   clearTimeout,
-  setInterval() {},
+  setInterval(fn) {
+    tick = fn;
+  },
   require: (id) => {
     if (id === 'uxp') return uxp;
     assert.equal(id, 'photoshop');
@@ -207,8 +234,8 @@ await wait(90);
 assert.deepEqual(proofs[0], proofs[2]);
 assert.equal(reads, 1, 'original and effect use cached pixels');
 controls.stage.pointerdown({ clientX: 50, clientY: 50 });
-controls.stage.pointermove({ clientX: 50, clientY: 100 });
-controls.stage.pointerup({ clientX: 50, clientY: 100 });
+docEvents.pointermove({ clientX: 50, clientY: 100, pointerId: 1 });
+docEvents.pointerup({ clientX: 50, clientY: 100, pointerId: 1 });
 controls.stage.click();
 assert.equal(controls.numangle.value, '90');
 controls.trackcount.getBoundingClientRect = () => ({ left: 0, width: 100 });
@@ -248,128 +275,91 @@ for (let i = 0; i < 5; i++) {
 }
 controls.type0.click();
 const beforeSwitch = proofs.length;
-// Open the persistent glass tab. It is a settings panel now; placement happens
-// on the Photoshop canvas rather than inside the panel.
-assert.equal(typeof controls.tablens.click, 'function');
+// Selection-first glass: Photoshop's own marquee/lasso mask is the geometry.
+// No frosted appearance layer is created, moved or resized first.
+doc.selection = null;
 controls.tablens.click();
-assert.equal(controls.apply.textContent, '创建外观图层');
-assert.equal(controls.apply.disabled, false);
-assert.ok(controls.lensshape0 && controls.lensshape1 && controls.lensshape2);
-assert.ok(controls.plusbend && controls.minusbend && controls.trackbend);
-await wait(70);
-assert.equal(proofs.length, beforeSwitch, 'switching modes cancels pending render');
+assert.equal(controls.apply.textContent, '生成选区玻璃');
+assert.equal(controls.apply.disabled, true);
+assert.match(controls.lensSelection.textContent, /没有选区/);
 assert.equal(controls.monitor.style.display, 'none');
 assert.equal(doc.layers.length, 1);
+assert.ok(controls.plusbend && controls.minusbend && controls.trackbend);
+await wait(90);
 
-// Step 1: create the frosted appearance layer (no refraction / no background reads).
+doc.selection = { bounds: { left: 55, top: 15, right: 110, bottom: 85 } };
+tick();
+await wait(100);
+assert.equal(controls.apply.disabled, false);
+assert.equal(controls.apply.textContent, '生成选区玻璃');
+assert.match(controls.lensSelection.textContent, /55 × 70/);
+assert.equal(controls.monitor.style.display, 'flex');
+assert.equal(writes.length, 0, 'selection preview must not write Photoshop layers');
+
 await controls.apply.click();
 assert.equal(writes.length, 1);
 assert.equal(doc.layers.length, 2);
-const layer = doc.layers[0];
-assert.equal(layer.id, 42);
-assert.equal(layer.name, 'VecForge · 玻璃外观');
-assert.deepEqual({ ...layer.bounds }, { left: 74, top: 44, right: 106, bottom: 56 });
-assert.equal(writes[0].width, 32);
-assert.equal(writes[0].height, 12);
-const first = writes[0].bytes;
-assert.ok(first[4 * (6 * 32 + 16) + 3] > 0, 'glassy centre has alpha');
-assert.equal(first[3], 0, 'corners stay transparent');
-assert.ok(first[4 * (6 * 32 + 16)] > 0, 'has a frosted tint');
-assert.equal(sampled.length, 0, 'appearance does not sample the background');
-assert.equal(controls.apply.textContent, '生成折射效果');
-assert.match(controls.lensSize.textContent, /32 × 12/);
-assert.equal(controls.lensWidth.value, '32');
-assert.equal(controls.lensHeight.value, '12');
-
-// Step 2: user moves / resizes the layer with Photoshop tools.
-layer.bounds = { left: 30, top: 20, right: 110, bottom: 70 };
-assert.equal(sampled.length, 0);
-
-// Panel parameters re-render the same appearance layer at its new canvas bounds.
-controls.plusbend.click();
-await wait(170);
-assert.equal(writes.length, 1, 'refraction-only changes skip coating');
-controls.trackshine.getBoundingClientRect = () => ({ left: 10, width: 100 });
-controls.trackshine.pointerdown({ clientX: 15 });
-docEvents.pointermove({ clientX: 80 });
-assert.equal(controls.numshine.value, '140');
-docEvents.pointerup({ clientX: 100 });
-assert.equal(controls.numshine.value, '180');
-docEvents.pointermove({ clientX: 25 });
-assert.equal(controls.numshine.value, '180');
-await wait(650);
-assert.equal(writes.length, 2);
-assert.equal(writes[1].layerID, 42);
-assert.deepEqual(
-  { left: writes[1].left, top: writes[1].top, width: writes[1].width, height: writes[1].height },
-  { left: 30, top: 20, width: 80, height: 50 },
-);
-assert.match(controls.lensSize.textContent, /80 × 50/);
-assert.equal(controls.lensWidth.value, '80');
-assert.equal(controls.lensHeight.value, '50');
-assert.equal(sampled.length, 0, 'refreshing the appearance still skips refraction');
-
-// Rounded rectangle: radius field appears and is editable live.
-controls.lensshape1.click();
-await wait(650);
-assert.ok(controls.lensCorner, 'rounded rectangle radius input');
-assert.equal(controls.lensCorner.value, '11');
-
-// Width / height fields and the "make it a circle" shortcut resize the layer
-// in canvas pixels (so an elongated default ellipse can be made round).
-controls.lensCircle.click();
-await wait(650);
-assert.equal(writes.length, 4);
-assert.deepEqual(
-  { left: writes[3].left, top: writes[3].top, width: writes[3].width, height: writes[3].height },
-  { left: 45, top: 20, width: 50, height: 50 },
-);
-assert.equal(controls.lensWidth.value, '50');
-assert.equal(controls.lensHeight.value, '50');
-assert.equal(controls.numroundness.value, '0');
-controls.lensshape1.click();
-
-controls.lensCorner.input({ target: { value: '20' } });
-await wait(650);
-assert.equal(controls.lensCorner.value, '20');
-assert.equal(writes.length, 5);
-assert.equal(writes[4].layerID, 42);
-
-// Step 3: bake real refraction into that same layer.
-await controls.apply.click();
-assert.equal(writes.length, 6);
-const finalWrite = writes[5];
-assert.equal(finalWrite.layerID, 42, 'refraction is written into the appearance layer');
-assert.deepEqual(
-  { left: finalWrite.left, top: finalWrite.top, width: finalWrite.width, height: finalWrite.height },
-  { left: 28, top: 3, width: 84, height: 84 },
-);
-assert.match(layer.name, /^VecForge · 液态玻璃 50 × 50 \[VF1:/);
-assert.equal(layer.visible, true);
+const resultLayer = doc.layers[0];
+assert.equal(resultLayer.id, 42);
+assert.match(resultLayer.name, /液态玻璃/);
+assert.doesNotMatch(resultLayer.name, /外观/);
+const glassWrite = writes[0];
 assert.ok(
-  sampled.length > 0 && sampled.every((visible) => visible === false),
-  'composite sampled without the appearance',
+  glassWrite.left <= 55 &&
+    glassWrite.top <= 15 &&
+    glassWrite.left + glassWrite.width >= 110 &&
+    glassWrite.top + glassWrite.height >= 85,
+  'result covers the marquee and its refraction margin',
 );
-assert.match(controls.status.textContent, /折射已生成/);
-assert.equal(controls.apply.textContent, '创建外观图层');
-assert.equal(controls.lensSize.textContent, '');
-assert.ok(historyOps > 0);
-doc.id++;
-doc.width = 29528;
-doc.height = 14806;
-controls.tablens.click();
-assert.equal(Number(controls.lensWidth.value), 640);
-assert.ok(Number(controls.lensHeight.value) < 640);
-controls.lensWidth.input({ target: { value: '29528' } });
-controls.lensHeight.input({ target: { value: '14806' } });
+assert.equal(resultLayer.visible, true);
+assert.equal(controls.apply.textContent, '更新当前玻璃');
+assert.match(controls.status.textContent, /已生成/);
+assert.equal(sampled.at(-1), true, 'first pass samples the visible composition');
+
+const readsAfterFirst = reads;
+await wait(100);
+assert.equal(reads, readsAfterFirst, 'repeat preview reuses the cached backdrop instead of sampling its own glass');
+
+controls.plusbend.click();
+await wait(110);
+assert.equal(writes.length, 1, 'live parameter preview stays out of Photoshop');
+assert.ok(proofs.length > beforeSwitch + 1, 'live preview refreshed');
 await controls.apply.click();
-assert.match(controls.status.textContent, /2400/);
-assert.equal(writes.length, 6);
+assert.equal(writes.length, 2);
+assert.equal(doc.layers.length, 2, 'same selection updates the existing result layer');
+assert.equal(writes.at(-1).layerID, resultLayer.id);
+assert.equal(resultLayer.visible, true);
+assert.equal(sampled.at(-1), false, 'existing glass is hidden while sampling the backdrop');
+
+controls.reset.click();
+await wait(80);
+assert.equal(controls.apply.textContent, '更新当前玻璃');
+assert.equal(controls.apply.disabled, false);
+assert.equal(doc.layers.length, 2);
+
+// A lasso-style custom mask can have any shape; only its current selection
+// mask is used. A changed selection starts a separate result layer.
+doc.selection = {
+  bounds: { left: 25, top: 15, right: 70, bottom: 50 },
+  inside: (x, y) => (x >= 25 && x <= 65 && y >= 15 && y <= 45) || (x >= 45 && x <= 70 && y >= 25 && y <= 50),
+};
+tick();
+await wait(110);
+assert.match(controls.lensSelection.textContent, /45 × 35/);
+assert.equal(controls.apply.textContent, '生成选区玻璃');
+await controls.apply.click();
+assert.equal(doc.layers.length, 3);
+const secondResult = doc.layers[0];
+assert.notEqual(secondResult.id, resultLayer.id);
+assert.equal(writes.at(-1).layerID, secondResult.id);
+assert.match(secondResult.name, /液态玻璃/);
+assert.equal(controls.apply.textContent, '更新当前玻璃');
+doc.selection = null;
 console.log(
   'Panel shatter: five previews, compare, drag, edge lighting, pause, reset, document switch and size guard passed',
 );
 console.log(
-  'Panel lens passed: frosted appearance layer, canvas move/scale reread, live radius, refraction baked into the same layer',
+  'Panel lens passed: arbitrary PS selection masks generate directly, repeated tuning updates the cached-backdrop result layer without any appearance proxy',
 );
 
 // Simulate Photoshop history rollback, including layer visibility and order.
@@ -430,16 +420,20 @@ const firstProof = writes.at(-1).bytes;
 const map = controls['live-map'];
 map.getBoundingClientRect = () => ({ left: 10, top: 20, width: 200, height: 100 });
 map.pointerdown({ clientX: 60, clientY: 45 });
-map.pointermove({ clientX: 120, clientY: 45 });
-map.pointerup({ clientX: 120, clientY: 45 });
+docEvents.pointermove({ clientX: 120, clientY: 45, pointerId: 1 });
+docEvents.pointerup({ clientX: 120, clientY: 45, pointerId: 1 });
 assert.equal(controls['live-length'].value, 30);
 assert.equal(controls['live-angle'].value, 0);
 assert.equal(controls['live-marker'].style.left, '25%');
+await wait(60);
+const afterMap = writes.length;
 const angle = controls['live-angle'];
 angle.value = 95;
 for (let i = 0; i < 20; i++) angle.input();
 await wait(100);
-assert.equal(writes.length, startCount + 2);
+assert.equal(writes.length, afterMap, 'no Photoshop write while a slider is still moving');
+await wait(110);
+assert.equal(writes.length, afterMap + 1, 'one deferred Photoshop write after input rests');
 assert.notDeepEqual(writes.at(-1).bytes, firstProof);
 assert.equal(doc.layers.length, 2);
 controls['live-enabled'].checked = false;
@@ -506,25 +500,7 @@ assert.equal(writes.at(-1).height, 900);
 controls['live-cancel'].click();
 await large;
 assert.deepEqual(doc.layers, [original]);
-controls.tablens.click();
-await controls.apply.click();
-const coating = doc.layers[0];
-doc.createLayer = (args) => {
-  const result = createLayer(args);
-  result.id = 43;
-  return result;
-};
-const refraction = controls.live.click();
-await wait(140);
-assert.equal(coating.visible, false, controls.status.textContent);
-assert.equal(doc.layers.length, 3);
-assert.equal(writes.at(-1).layerID, 43);
-controls['live-cancel'].click();
-await refraction;
-assert.deepEqual(doc.layers, [coating, original]);
-assert.equal(coating.visible, true);
-assert.equal(controls.apply.textContent, '生成折射效果');
-console.log('Canvas preview: scaled large document and refraction rollback passed');
+console.log('Canvas preview: scaled large document rollback passed');
 
 doc.id++;
 doc.width = W;
@@ -658,7 +634,7 @@ const matrixImage = controls['svg-image'];
 matrixImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 1000 });
 const tap = (x, y) => {
   matrixImage.pointerdown({ clientX: x, clientY: y });
-  matrixImage.pointerup({ clientX: x, clientY: y });
+  docEvents.pointerup({ clientX: x, clientY: y });
 };
 tap(500, 500);
 tap(608, 500);
@@ -679,9 +655,9 @@ select('carrier-1');
 matrixImage.pointerdown({ clientX: 10, clientY: 80 });
 const beforeMoves = svg();
 for (let x = 20; x < 800; x += 5)
-  matrixImage.pointermove({ clientX: x, clientY: 100 + 50 * Math.sin(x / 100) });
+  docEvents.pointermove({ clientX: x, clientY: 100 + 50 * Math.sin(x / 100) });
 assert.equal(svg(), beforeMoves, 'rapid events must not synchronously rebuild the image');
-matrixImage.pointerup({ clientX: 800, clientY: 110 });
+docEvents.pointerup({ clientX: 800, clientY: 110 });
 assert.notEqual(svg(), beforeMoves);
 select('page2');
 select('preset0');

@@ -1,17 +1,13 @@
-// Keep the track mounted throughout a gesture, including outside its bounds.
+// Keep the gesture mounted until a real release, even when UXP drops capture.
+import { createDragTracker } from './drag';
+
 let drag;
+let pointer;
 export function cancelDrag() {
+  pointer?.cancel();
+  pointer = null;
   drag = null;
 }
-document.addEventListener?.('pointermove', (e) => drag?.(e.clientX, true));
-document.addEventListener?.('pointerup', (e) => {
-  drag?.(e.clientX, false);
-  cancelDrag();
-});
-document.addEventListener?.('pointercancel', () => {
-  drag?.(undefined, false);
-  cancelDrag();
-});
 const el = (id) => document.getElementById(id);
 const short = {
   length: '距离 %',
@@ -42,9 +38,20 @@ export function range([key, label, min, max], p, events, change) {
       const track = el('track' + key);
       const { left, width } = track.getBoundingClientRect();
       if (!width) return;
+      cancelDrag();
       drag = (x, moving) => set(min + ((max - min) * (x - left)) / width, moving);
+      pointer = createDragTracker({
+        onMove: (event) => drag?.(event.clientX, true),
+        onEnd: (event, cancelled) => {
+          const update = drag;
+          drag = null;
+          pointer = null;
+          if (!update) return;
+          update(cancelled || !event ? undefined : event.clientX, false);
+        },
+      });
+      pointer.start(e, { surface: track });
       drag(e.clientX, true);
-      if (e.pointerId != null) track.setPointerCapture?.(e.pointerId);
     },
     'pointerdown',
   ]);

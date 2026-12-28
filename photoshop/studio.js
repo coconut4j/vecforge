@@ -4,6 +4,7 @@ import { position, canvas, focusBounds, lensBox, surround, expand } from './lens
 import { defaultGlass } from './glass-size';
 import { glassSliders, defaults, titles, layout, processEffect } from './studio-model';
 import { livePreview, layerIcon, frame } from './preview';
+import { createDragTracker } from './drag';
 const { app, core, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
 const violet = '#c0afff',
@@ -139,6 +140,17 @@ async function workspace(doc, state) {
     preview,
     drag,
     spaceDown = false;
+  const dragPointer = createDragTracker({
+    onMove: (e) => {
+      if (drag) drag(e.clientX, e.clientY, e.shiftKey);
+    },
+    onEnd: () => {
+      if (drag && isLens()) preview?.update();
+      drag = null;
+      const img = el('previewImage');
+      if (img && spaceDown) img.style.cursor = 'grab';
+    },
+  });
   let mode = state.mode;
   let single = false;
   const btn = (id, label, fn, style = '') => {
@@ -483,7 +495,9 @@ async function workspace(doc, state) {
       'track' + key,
       (e) => {
         const rect = el('track' + key).getBoundingClientRect();
+        dragPointer.cancel();
         drag = (x) => set(min + ((max - min) * (x - rect.left)) / rect.width);
+        dragPointer.start(e, { surface: el('track' + key) });
         drag(e.clientX);
       },
       'pointerdown',
@@ -495,6 +509,7 @@ async function workspace(doc, state) {
     );
   }
   function draw() {
+    dragPointer.cancel();
     drag = null;
     const version = ++drawing;
     events = [];
@@ -719,11 +734,13 @@ async function workspace(doc, state) {
           e.preventDefault?.();
           const rect = el('previewImage').getBoundingClientRect();
           const transform = dragTransform(params(), doc, rect, dir, e);
+          dragPointer.cancel();
           drag = (a, b, shift) => {
             transform(a, b, shift);
             syncGeometry();
             preview.update(true);
           };
+          dragPointer.start(e, { surface: e.currentTarget || el('previewImage') });
           if (!dir) drag(e.clientX, e.clientY);
         };
         // Space + drag (or the middle mouse button) pans the view, like the
@@ -731,11 +748,13 @@ async function workspace(doc, state) {
         const pan = (e) => {
           const start = { ...params().view };
           const rect = el('previewImage').getBoundingClientRect();
+          dragPointer.cancel();
           drag = (x, y) => {
             params().view = panView(doc, start, rect, x - e.clientX, y - e.clientY);
             params().viewMode = 'custom';
             preview.update(true);
           };
+          dragPointer.start(e, { surface: el('previewImage') });
           el('previewImage').style.cursor = 'grabbing';
         };
         events.push([
@@ -769,7 +788,9 @@ async function workspace(doc, state) {
             x0 = e.clientX,
             y0 = e.clientY;
           const horizontal = key === 'angle' || key === 'sun';
+          dragPointer.cancel();
           drag = (x, y) => setters[key](start + ((horizontal ? x - x0 : y0 - y) * (max - min)) / 300);
+          dragPointer.start(e, { surface: e.currentTarget || el('previewImage') });
           e.preventDefault?.();
         },
         'pointerdown',
@@ -1118,16 +1139,6 @@ async function workspace(doc, state) {
     if (img) img.style.cursor = state.original ? 'default' : 'move';
   }
   try {
-    dialog.addEventListener('pointermove', (e) => {
-      if (drag) drag(e.clientX, e.clientY, e.shiftKey);
-    });
-    for (const event of ['pointerup', 'pointercancel', 'pointerleave'])
-      dialog.addEventListener(event, () => {
-        if (drag && isLens()) preview?.update();
-        drag = null;
-        const img = el('previewImage');
-        if (img && spaceDown) img.style.cursor = 'grab';
-      });
     document.addEventListener?.('keydown', keyDown);
     document.addEventListener?.('keyup', releaseSpace);
     if (typeof window !== 'undefined') window.addEventListener?.('blur', releaseSpace);
@@ -1136,6 +1147,7 @@ async function workspace(doc, state) {
     return request;
   } finally {
     closed = true;
+    dragPointer.cancel();
     document.removeEventListener?.('keydown', keyDown);
     document.removeEventListener?.('keyup', releaseSpace);
     if (typeof window !== 'undefined') window.removeEventListener?.('blur', releaseSpace);

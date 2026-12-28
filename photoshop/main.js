@@ -4,27 +4,30 @@ import { canvasPreview } from './canvas-preview';
 import { panelPreview } from './panel-preview';
 import { range, cancelDrag } from './panel-range';
 import { defaults, titles, glass, shards, layout, processEffect } from './studio-model';
-import { createLensPanel, glassLooks } from './panel-lens';
+import { glassLooks, lensSliders, selectionGlassDefaults } from './panel-lens';
 const { app, core, constants } = require('photoshop');
 const el = (id) => document.getElementById(id);
-const states = titles.map((_, i) => panelDefaults(i));
-const bindings = titles.map(() => ({}));
 const LENS = 'lens';
-const lensPanel = createLensPanel(lensChanged);
+const states = titles.map((_, i) => panelDefaults(i));
+states[LENS] = panelDefaults(LENS);
+const bindings = titles.map(() => ({}));
 let advanced = false;
+const lensResults = new Map();
 function panelDefaults(i) {
+  if (i === LENS) return selectionGlassDefaults();
   return i === shards ? { ...defaults(i), glint: 55 } : defaults(i);
 }
 let mode = LENS,
   busy = false,
   docID,
-  fields = [];
+  fields = [],
+  lensKey = '';
 const setStatus = (s, error = false) => {
   el('status').textContent = s;
   el('status').style.color = error ? '#ff9f94' : '#c7c7cc';
 };
 const preview = panelPreview(
-  (options) => processEffect({}, mode, states[mode], resolve(), options),
+  (options) => processEffect({}, engineMode(), states[mode], mode === LENS ? {} : resolve(), options),
   (change) => {
     if (busy || mode !== shards || states[mode].type === 4) return false;
     if (change) {
@@ -72,8 +75,8 @@ function drawTabs() {
     </div>
     <div class="link action" id="vectors">SVG 素材</div>
   </div>` + (glassTool ? `<div class="row modes">
-    <div class="tab${mode === LENS ? ' current' : ''}" id="freeGlass">自由形状</div>
-    <div class="tab${mode === glass ? ' current' : ''}" id="tab${glass}">图层与选区</div>
+    <div class="tab${mode === LENS ? ' current' : ''}" id="freeGlass">选区直出</div>
+    <div class="tab${mode === glass ? ' current' : ''}" id="tab${glass}">高级取形</div>
   </div>` : '');
   el('tablens').addEventListener('click', () => selectTool(LENS));
   el('tab' + shards).addEventListener('click', () => selectTool(shards));
@@ -103,6 +106,7 @@ function syncDocument() {
   const id = app.documents.length ? app.activeDocument.id : undefined;
   if (id === docID) return false;
   docID = id;
+  lensKey = '';
   delete states[shards].impact;
   bindings.forEach((_, i) => (bindings[i] = {}));
   return true;
@@ -150,13 +154,87 @@ function resolve() {
   }
   return result;
 }
+function engineMode() {
+  return mode === LENS ? glass : mode;
+}
+function activeDocumentOrNull() {
+  try {
+    return app.documents.length ? app.activeDocument : null;
+  } catch {
+    return null;
+  }
+}
+function lensSelectionKey(doc) {
+  const b = doc?.selection?.bounds;
+  if (!b || !(b.right > b.left) || !(b.bottom > b.top)) return '';
+  return [doc.id, Math.floor(b.left), Math.floor(b.top), Math.ceil(b.right), Math.ceil(b.bottom)].join(':');
+}
+function lensInfo() {
+  const doc = activeDocumentOrNull();
+  if (!doc) return { doc: null, key: '', has: false, existing: null, label: '请先打开文档' };
+  const key = lensSelectionKey(doc);
+  if (!key) return { doc, key: '', has: false, existing: null, label: '当前没有选区' };
+  const b = doc.selection.bounds;
+  const saved = lensResults.get(doc.id + '|' + key);
+  let existing = saved == null ? null : findLayer(doc.layers, saved);
+  if (saved != null && !existing) lensResults.delete(doc.id + '|' + key);
+  return {
+    doc,
+    key,
+    has: true,
+    existing: existing || null,
+    label:
+      '当前选区 ' +
+      (Math.round(b.right) - Math.round(b.left)) +
+      ' × ' +
+      (Math.round(b.bottom) - Math.round(b.top)) +
+      ' px · X ' +
+      Math.round(b.left) +
+      ' · Y ' +
+      Math.round(b.top),
+  };
+}
+function paintLensState(info, resetPreview = false) {
+  if (mode !== LENS) return;
+  const selection = el('lensSelection');
+  if (selection) selection.textContent = info.label;
+  el('live').style.display = 'flex';
+  el('live').disabled = !info.has;
+  el('apply').disabled = !info.has;
+  el('apply').textContent = info.existing ? '更新当前玻璃' : '生成选区玻璃';
+  if (!resetPreview) return;
+  lensKey = info.key;
+  const canPreview = info.has && (!info.existing || preview.hasBackdrop());
+  preview.show(canPreview, false, false);
+  if (canPreview) preview.update(false);
+  setStatus(
+    info.has
+      ? info.existing
+        ? canPreview
+          ? '当前选区已有玻璃 · 调参后点「更新当前玻璃」'
+          : '当前选区已有结果 · 调参后点「更新当前玻璃」；需要预览时点「画布预览」'
+        : '选区已就绪 · 调参后直接计算，可反复生成'
+      : '在 PS 里建立任意形状选区（矩形、椭圆、套索等）',
+  );
+}
+function syncLensSelection(force = false) {
+  if (mode !== LENS || busy) return false;
+  const info = lensInfo();
+  if (!force && info.key === lensKey) {
+    const label = info.existing ? '更新当前玻璃' : '生成选区玻璃';
+    if (el('apply').textContent !== label) el('apply').textContent = label;
+    return false;
+  }
+  paintLensState(info, true);
+  return true;
+}
 function render() {
-  clearTimeout(lensTimer);
+  const lens = mode === LENS ? lensInfo() : null;
+  const keepBackdrop = !!lens?.existing && preview.hasBackdrop();
+  const canPreview = !lens || !lens.existing || keepBackdrop;
   cancelDrag();
-  preview.stop();
+  preview.stop(keepBackdrop);
   drawTabs();
-  if (mode === LENS) return renderLens();
-  lensPanel.stop();
   const p = states[mode],
     refs = bindings[mode];
   const events = [];
@@ -183,14 +261,24 @@ function render() {
       '</div>'
     );
   }
-  const config = layout(mode, p, mode === shards ? () => '' : options, button, render);
+  const config =
+    mode === LENS
+      ? {
+          head: '',
+          extra: '',
+          list: lensSliders,
+          note: '直接把 PS 当前选区作为玻璃轮廓：矩形、椭圆、套索、钢笔等任意形状都可以。改选区后点生成；同一选区调参可反复更新，不再创建或拖动磨砂外观层。',
+          fields: [],
+        }
+      : layout(mode, p, mode === shards ? () => '' : options, button, render);
   let { head, extra, list, note } = config;
   let details = '';
-  if (mode === glass) {
+  if (mode === glass || mode === LENS) {
     head = '<div class="options quick">' + glassLooks.map(([name, values], i) =>
       button('look' + i, name, () => { Object.assign(p, values); render(); }),
     ).join('') + '</div>' + head;
   }
+  if (mode === LENS) head = '<div class="hint" id="lensSelection">' + lens.label + '</div>' + head;
   if (mode === shards) {
     head = '<div class="title">破碎方式</div>' + options('type', ['三角', '方块', '切片', '拖尾', '扩散']);
     const quick = [];
@@ -303,7 +391,7 @@ function render() {
   // UXP lays out block children like a flex row, so stack everything explicitly.
   el('content').innerHTML =
     '<div class="panel">' +
-    (mode === glass ? head : '') +
+    (mode === glass || mode === LENS ? head : '') +
     fields
       .map(
         ([key, label], i) =>
@@ -327,114 +415,40 @@ function render() {
     el(id).addEventListener(event || 'click', (e) => {
       if (!busy) fn(e);
     });
-  el('apply').textContent = mode === glass ? '生成玻璃' : '生成破碎效果';
+  if (mode === LENS) el('lensSelection').textContent = lens.label;
+  el('apply').textContent =
+    mode === LENS ? (lens?.existing ? '更新当前玻璃' : '生成选区玻璃') : mode === glass ? '生成玻璃' : '生成破碎效果';
   el('live').style.display = 'flex';
-  el('live').disabled = !ready;
-  el('apply').disabled = !ready;
-  preview.show(!el('apply').disabled);
-  setStatus(el('apply').disabled ? '选中图层后点「绑定」' : '按原分辨率生成 · 可撤销');
-}
-function renderLens() {
-  fields = [];
-  el('live').style.display = 'none';
-  el('apply').textContent = '创建外观图层';
-  el('apply').disabled = false;
-  lensPanel.stop();
-  try {
-    lensPanel.show(documentNow());
-    syncLensChrome();
-    setStatus(lensPanel.phase() === 'appearance' ? '移动或 Ctrl/⌘+T 调整外观' : '创建后可在画布上调整大小');
-  } catch (e) {
-    el('content').innerHTML =
-      '<div class="panel"><div class="group"><div class="title">液态玻璃</div>' +
-      '<div class="hint note">打开文档后，可在这里设置玻璃形状、尺寸和折射效果。</div></div></div>';
-    el('apply').disabled = true;
-    setStatus(e.message || String(e), true);
-  }
-}
-function syncLensChrome() {
-  const phase = lensPanel.phase();
-  el('live').style.display = phase === 'appearance' ? 'flex' : 'none';
-  el('live').disabled = false;
-  el('apply').textContent = phase === 'appearance' ? '生成折射效果' : '创建外观图层';
-}
-let lensTimer;
-function lensChanged(moving, key) {
-  if (['bend', 'frost', 'dispersion', 'shadow'].includes(key)) return;
-  if (mode !== LENS || lensPanel.phase() !== 'appearance') return;
-  clearTimeout(lensTimer);
-  lensTimer = setTimeout(
-    () => {
-      refreshLensAppearance();
-    },
-    moving ? 130 : 45,
-  );
-}
-async function refreshLensAppearance() {
-  if (mode !== LENS || lensPanel.phase() !== 'appearance') return;
-  if (busy) return lensChanged();
-  if (syncDocument()) return render();
-  busy = true;
-  try {
-    await core.executeAsModal(
-      async (ctx) => {
-        await lensPanel.refreshAppearance(ctx);
-      },
-      { commandName: 'VecForge · 更新玻璃外观' },
+  const available = ready && (!lens || lens.has);
+  el('live').disabled = !available;
+  el('apply').disabled = !available;
+  preview.show(available && canPreview, false, keepBackdrop);
+  if (mode === LENS) {
+    lensKey = lens.key;
+    setStatus(
+      lens.has
+        ? lens.existing
+          ? canPreview
+            ? '当前选区已有玻璃 · 调参后点「更新当前玻璃」'
+            : '已生成结果 · 调参后点「更新当前玻璃」；需要预览时点「画布预览」'
+          : '选区已就绪 · 调参后直接计算，可反复生成'
+        : '在 PS 里建立任意形状选区（矩形、椭圆、套索等）',
     );
-    setStatus('外观已更新');
-  } catch (e) {
-    setStatus(e.message || String(e), true);
-  } finally {
-    busy = false;
-    if (mode === LENS) syncLensChrome();
-  }
-}
-async function applyLens() {
-  if (!lensPanel.params()) return;
-  clearTimeout(lensTimer);
-  busy = true;
-  el('apply').disabled = true;
-  try {
-    if (lensPanel.phase() === 'appearance') {
-      setStatus('正在生成折射效果…');
-      let done = false;
-      await core.executeAsModal(
-        async (ctx) => {
-          done = await lensPanel.finalize(ctx);
-        },
-        { commandName: 'VecForge · 生成液态玻璃' },
-      );
-      setStatus(done && lensPanel.phase() === 'idle' ? '折射已生成 · 可继续创建' : '已取消');
-    } else {
-      setStatus('正在创建磨砂外观…');
-      let done = false;
-      await core.executeAsModal(
-        async (ctx) => {
-          done = await lensPanel.createAppearance(ctx);
-        },
-        { commandName: 'VecForge · 创建玻璃外观' },
-      );
-      setStatus(done && lensPanel.phase() === 'appearance' ? '移动或 Ctrl/⌘+T 调整外观' : '已取消');
-    }
-  } catch (e) {
-    setStatus(e.message || String(e), true);
-  } finally {
-    busy = false;
-    el('apply').disabled = false;
-    syncLensChrome();
-  }
+  } else setStatus(el('apply').disabled ? '选中图层后点「绑定」' : '按原分辨率生成 · 可撤销');
 }
 async function adjustCanvas() {
   if (busy) return;
   if (syncDocument()) return render();
+  if (mode === LENS && !lensInfo().has) {
+    setStatus('请先在 PS 里建立任意形状选区，再生成玻璃。', true);
+    return;
+  }
   const lens = mode === LENS;
   busy = true;
   cancelDrag();
-  clearTimeout(lensTimer);
   el('live').disabled = el('apply').disabled = true;
   try {
-    await preview.stop();
+    await preview.stop(lens);
     const doc = documentNow();
     const check = () => {
       if (documentNow().id !== docID || doc.id !== docID) throw Error('文档已切换，请重新绑定。');
@@ -442,10 +456,8 @@ async function adjustCanvas() {
     const chosen = await core.executeAsModal(
       async (ctx) => {
         check();
-        const { inputs, settings } = lens
-          ? await lensPanel.previewInput()
-          : { inputs: resolve(), settings: states[mode] };
-        return canvasPreview(ctx, doc, lens ? glass : mode, settings, inputs);
+        const inputs = lens ? lensInfo().existing ? { existing: lensInfo().existing } : {} : resolve();
+        return canvasPreview(ctx, doc, engineMode(), { ...states[mode] }, inputs);
       },
       { commandName: 'VecForge · 画布预览', interactive: true },
     );
@@ -458,35 +470,39 @@ async function adjustCanvas() {
     const done = await core.executeAsModal(
       async (ctx) => {
         check();
-        if (lens) {
-          const saved = { ...lensPanel.params() };
-          let committed = false;
-          try {
-            Object.assign(lensPanel.params(), chosen);
-            committed = await lensPanel.finalize(ctx);
-            return committed;
-          } finally {
-            if (!committed) Object.assign(lensPanel.params(), saved);
-          }
-        }
-        await processEffect(ctx, mode, chosen, resolve());
+        const inputs = lens ? (lensInfo().existing ? { existing: lensInfo().existing } : {}) : resolve();
+        await processEffect(ctx, engineMode(), chosen, inputs);
         return !ctx.isCancelled;
       },
       { commandName: 'VecForge · ' + titles[lens ? glass : mode] },
     );
-    if (done && !lens) {
-      states[mode] = chosen;
-      render();
+    if (done) {
+      if (lens) {
+        const info = lensInfo();
+        const layer = info.existing || info.doc.layers[0];
+        if (info.has && layer) {
+          lensResults.set(info.doc.id + '|' + info.key, layer.id);
+          lensKey = info.key;
+        }
+        states[mode] = chosen;
+        paintLensState(lensInfo(), false);
+      } else {
+        states[mode] = chosen;
+        render();
+      }
     }
-    setStatus(done ? '已生成 · 可撤销' : '已取消');
+    setStatus(done ? (lens ? '已生成 · 调参后可更新或继续画布预览' : '已生成 · 可撤销') : '已取消');
   } catch (e) {
     setStatus(e.message || String(e), true);
   } finally {
     busy = false;
-    el('live').disabled = el('apply').disabled = false;
     if (syncDocument()) render();
-    else if (lens) syncLensChrome();
-    else preview.show(true);
+    else if (lens) {
+      const info = lensInfo();
+      paintLensState(info, false);
+      el('live').disabled = el('apply').disabled = !info.has;
+      preview.show(info.has && preview.hasBackdrop(), false, preview.hasBackdrop());
+    } else preview.show(true);
   }
 }
 el('live').addEventListener('click', adjustCanvas);
@@ -496,41 +512,60 @@ async function apply() {
     render();
     return;
   }
-  if (mode === LENS) return applyLens();
+  if (mode === LENS && !lensInfo().has) {
+    setStatus('请先在 PS 里建立任意形状选区，再生成玻璃。', true);
+    return;
+  }
+  const lens = mode === LENS;
   busy = true;
   el('apply').disabled = true;
   try {
     cancelDrag();
-    await preview.stop();
+    await preview.stop(lens);
     const p = { ...states[mode] };
-    setStatus('正在生成…');
+    const infoBefore = lens ? lensInfo() : null;
+    setStatus(lens ? '正在按当前选区计算…' : '正在生成…');
     const done = await core.executeAsModal(
       async (ctx) => {
-        const inputs = resolve();
-        await processEffect(ctx, mode, p, inputs);
+        const inputs = lens ? (infoBefore.existing ? { existing: infoBefore.existing } : {}) : resolve();
+        await processEffect(ctx, engineMode(), p, inputs);
         return !ctx.isCancelled;
       },
-      { commandName: 'VecForge · ' + titles[mode] },
+      { commandName: 'VecForge · ' + titles[engineMode()] },
     );
-    setStatus(done ? '已生成 · 可撤销' : '已取消');
+    if (done && lens) {
+      const info = lensInfo();
+      const layer = info.existing || info.doc.layers[0];
+      if (info.has && layer) {
+        lensResults.set(info.doc.id + '|' + info.key, layer.id);
+        lensKey = info.key;
+      }
+      setStatus('已生成 · 调参后点「更新当前玻璃」覆盖同一层');
+    } else setStatus(done ? '已生成 · 可撤销' : '已取消');
   } catch (e) {
     setStatus(e.message || String(e), true);
   } finally {
     busy = false;
-    el('apply').disabled = fields.some(([key]) => !bindings[mode][key]);
-    preview.show(!el('apply').disabled);
+    if (syncDocument()) {
+      render();
+    } else if (lens) {
+      const info = lensInfo();
+      const ready = fields.every(([key]) => bindings[mode][key]) && info.has;
+      el('live').disabled = el('apply').disabled = !ready;
+      paintLensState(info, false);
+      const canPreview = ready && (!info.existing || preview.hasBackdrop());
+      preview.show(canPreview, false, preview.hasBackdrop());
+      if (info.existing && !preview.hasBackdrop())
+        setStatus('已生成 · 调参后点「更新当前玻璃」；需要预览时点「画布预览」');
+    } else {
+      el('apply').disabled = fields.some(([key]) => !bindings[mode][key]);
+      preview.show(!el('apply').disabled);
+    }
   }
 }
 el('reset').addEventListener('click', () => {
   if (busy) return;
-  if (mode === LENS) {
-    if (syncDocument() || docID == null) return render();
-    lensPanel.reset();
-    lensChanged();
-    return;
-  }
   states[mode] = panelDefaults(mode);
-
   syncDocument();
   render();
 });
@@ -547,12 +582,5 @@ render();
 setInterval(() => {
   if (busy) return;
   if (syncDocument()) render();
-  else if (mode === LENS && docID != null) {
-    const before = lensPanel.phase();
-    lensPanel.syncInfo();
-    if (before !== lensPanel.phase()) {
-      syncLensChrome();
-      setStatus('外观已移除，可重新创建');
-    }
-  }
-}, 800);
+  else if (mode === LENS) syncLensSelection();
+}, 300);

@@ -1,5 +1,6 @@
 import { generators, names, initial, randomize, buildVector, boards, fadeControls } from './vector-model';
 import { frame } from './preview';
+import { createDragTracker } from './drag';
 
 const esc = (value) =>
   String(value ?? '')
@@ -474,14 +475,9 @@ export async function vectorDialog(doc) {
       if (!rect.width || !rect.height) return;
       const pan = e.button === 1 || space;
       if (!pan && !gen().onCanvasInteract) return;
+      pointerTracker?.cancel();
       drag = { rect, pan, id: e.pointerId, x: e.clientX - ox, y: e.clientY - oy };
-      if (e.pointerId != null) {
-        try {
-          el('image').setPointerCapture?.(e.pointerId);
-        } catch {
-          // Some UXP hosts expose capture only on native input elements.
-        }
-      }
+      pointerTracker.start(e, { surface: el('image') });
     }
     if (!drag || drag.id !== e.pointerId) return;
     const end = type === 'pointerup';
@@ -515,6 +511,7 @@ export async function vectorDialog(doc) {
     if (end) drag = null;
   }
   let space = false;
+  let pointerTracker;
   function keyboard(e) {
     if (e.type === 'keyup') {
       if (e.key === ' ') space = false;
@@ -529,6 +526,16 @@ export async function vectorDialog(doc) {
     e.preventDefault();
   }
   try {
+    pointerTracker = createDragTracker({
+      onMove: (e) => pointer('pointermove', e),
+      onEnd: (e, cancelled) => {
+        if (e && !cancelled) pointer('pointerup', e);
+        else if (drag) {
+          drag = null;
+          if (pending != null || settle != null) paint();
+        }
+      },
+    });
     dialog.innerHTML = `<div class="dialog" style="width:724px">
       <div class="options" id="svg-kinds"></div>
       <div class="row" style="align-items:flex-start">
@@ -555,9 +562,7 @@ export async function vectorDialog(doc) {
       </div></div>`;
     document.addEventListener('keydown', keyboard);
     document.addEventListener('keyup', keyboard);
-    for (const type of ['pointerdown', 'pointermove', 'pointerup'])
-      listen('image', (e) => pointer(type, e), type);
-    listen('image', (e) => pointer('pointerup', e), 'pointercancel');
+    listen('image', (e) => pointer('pointerdown', e), 'pointerdown');
     listen('out', () => {
       zoom = Math.max(0.5, zoom / 1.25);
       fit();
@@ -606,6 +611,7 @@ export async function vectorDialog(doc) {
     await dialog.showModal();
   } finally {
     closed = true;
+    pointerTracker?.cancel();
     clearTimeout(pending);
     clearTimeout(settle);
     document.removeEventListener('keydown', keyboard);

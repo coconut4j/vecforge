@@ -87,7 +87,8 @@ export async function canvasPreview(ctx, doc, mode, settings, inputs) {
     timer,
     settle,
     worker,
-    pending;
+    pending,
+    request = 0;
   let failure;
   const stopped = () => closed || ctx.isCancelled;
   function visibility(hide = [], show = false) {
@@ -97,7 +98,7 @@ export async function canvasPreview(ctx, doc, mode, settings, inputs) {
     }
     if (temporary && temporary.visible !== show) temporary.visible = show;
   }
-  async function paint(draft) {
+  async function paint(draft, token) {
     if (!enabled.checked) {
       visibility();
       status.textContent = '原图 · 勾选预览可继续调整';
@@ -108,13 +109,14 @@ export async function canvasPreview(ctx, doc, mode, settings, inputs) {
     // A lens samples the composite, so exclude both the coating and our proof.
     if (lens) options.beforeComposite = () => visibility([inputs.existing]);
     const result = await processEffect(ctx, mode, p, inputs, options);
-    if (stopped() || !enabled.checked || pending === false) return;
+    if (stopped() || !enabled.checked || token !== request) return;
     if (!temporary) {
       temporary = await doc.createLayer({ name: 'VecForge · 临时预览' });
-      await temporary.move(
-        anchor,
-        mode === 4 ? constants.ElementPlacement.PLACEAFTER : constants.ElementPlacement.PLACEBEFORE,
-      );
+      if (anchor)
+        await temporary.move(
+          anchor,
+          mode === 4 ? constants.ElementPlacement.PLACEAFTER : constants.ElementPlacement.PLACEBEFORE,
+        );
     }
     if (stopped()) return;
     buffer = expand(result, options.area, buffer);
@@ -125,10 +127,10 @@ export async function canvasPreview(ctx, doc, mode, settings, inputs) {
   }
   async function run() {
     while (pending != null && !stopped()) {
-      const draft = pending;
+      const { draft, request: token } = pending;
       pending = null;
       try {
-        await paint(draft);
+        await paint(draft, token);
       } catch (e) {
         if (stopped()) return;
         // Fail closed on host errors, including partially written layers.
@@ -140,21 +142,36 @@ export async function canvasPreview(ctx, doc, mode, settings, inputs) {
   }
   function queue(draft = false) {
     if (stopped()) return;
+    // Photoshop layer writes are the expensive part. Do not enter Photoshop
+    // every few milliseconds while a slider or direction handle is still
+    // moving: let the pointer/value feedback run at 60 Hz and render once the
+    // gesture rests, then render normally when it actually ends.
+    if (draft) {
+      request++;
+      pending = null;
+      clearTimeout(timer);
+      timer = null;
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        settle = null;
+        queue(false);
+      }, 160);
+      return;
+    }
     clearTimeout(settle);
-    if (draft) settle = setTimeout(() => queue(), 180);
-    if (timer != null && draft) return;
+    settle = null;
+    pending = null;
+    const token = ++request;
     clearTimeout(timer);
-    timer = setTimeout(
-      () => {
-        timer = null;
-        pending = draft;
-        if (!worker)
-          worker = run().finally(() => {
-            worker = null;
-          });
-      },
-      draft ? 32 : 0,
-    );
+    timer = setTimeout(() => {
+      timer = null;
+      if (token !== request) return;
+      pending = { draft: false, request: token };
+      if (!worker)
+        worker = run().finally(() => {
+          worker = null;
+        });
+    }, 24);
   }
   function close(ok) {
     accepted = ok;

@@ -222,8 +222,8 @@ function createElement() {
           await preview();
           elements.previewImage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 122, height: 64 });
           elements.previewImage.pointerdown({ clientX: 61, clientY: 32 });
-          this.pointermove({ clientX: 71, clientY: 32 });
-          this.pointerup();
+          documentEvents.pointermove({ clientX: 71, clientY: 32 });
+          documentEvents.pointerup({ clientX: 71, clientY: 32 });
         } else if (scenario === 'visible') {
           click('preset1');
           await preview();
@@ -242,8 +242,8 @@ function createElement() {
             ['posX', 'posY', 'pxWidth', 'pxHeight'].map((k) => Number(elements[k].value));
           const drag = (id, dx, dy, shiftKey = false) => {
             elements[id].pointerdown({ clientX: 100, clientY: 90 });
-            this.pointermove({ clientX: 100 + dx, clientY: 90 + dy, shiftKey });
-            this.pointerup();
+            documentEvents.pointermove({ clientX: 100 + dx, clientY: 90 + dy, shiftKey });
+            documentEvents.pointerup({ clientX: 100 + dx, clientY: 90 + dy, shiftKey });
           };
           for (const [id, dx, dy, expected] of [
             ['gripnw', -10, -5, [70, 65, 90, 45]],
@@ -272,12 +272,12 @@ function createElement() {
           assert.deepEqual(geometry(), [20, 30, 80, 40]);
           elements.imageFrame.wheel({ clientX: 60, clientY: 50, deltaY: -100 });
           elements.previewImage.pointerdown({ clientX: 60, clientY: 50 });
-          this.pointermove({ clientX: 72, clientY: 50 });
-          this.pointerup();
+          documentEvents.pointermove({ clientX: 72, clientY: 50 });
+          documentEvents.pointerup({ clientX: 72, clientY: 50 });
           assert.deepEqual(geometry(), [30, 30, 80, 40]);
           elements.previewImage.pointerdown({ clientX: 72, clientY: 50 });
-          this.pointermove({ clientX: 60, clientY: 50 });
-          this.pointerup();
+          documentEvents.pointermove({ clientX: 60, clientY: 50 });
+          documentEvents.pointerup({ clientX: 60, clientY: 50 });
           assert.deepEqual(geometry(), [20, 30, 80, 40]);
           click('zoom');
           await preview();
@@ -354,8 +354,8 @@ function createElement() {
           assert.equal(elements.previewImage.style.cursor, 'grab');
           elements.previewImage.pointerdown({ clientX: 200, clientY: 154 });
           assert.equal(elements.previewImage.style.cursor, 'grabbing');
-          this.pointermove({ clientX: 230, clientY: 174 });
-          this.pointerup();
+          documentEvents.pointermove({ clientX: 230, clientY: 174 });
+          documentEvents.pointerup({ clientX: 230, clientY: 174 });
           key('keyup', { type: 'keyup', key: ' ', code: 'Space' });
           await settle();
           assert.equal(elements.zoomValue.textContent, '208%');
@@ -369,8 +369,8 @@ function createElement() {
           );
           // Without Space the same drag still moves the glass inside the panned view.
           elements.previewImage.pointerdown({ clientX: 200, clientY: 154 });
-          this.pointermove({ clientX: 209, clientY: 154 });
-          this.pointerup();
+          documentEvents.pointermove({ clientX: 209, clientY: 154 });
+          documentEvents.pointerup({ clientX: 209, clientY: 154 });
           await settle();
           elements.posX.blur();
           assert.equal(elements.posX.value, '88');
@@ -386,8 +386,8 @@ function createElement() {
             click('pluslift');
             assert.equal(elements.numlift.textContent, '25');
             elements.previewImage.pointerdown({ clientX: 100, clientY: 100 });
-            this.pointermove({ clientX: 100, clientY: 75 });
-            this.pointerup();
+            documentEvents.pointermove({ clientX: 100, clientY: 75 });
+            documentEvents.pointerup({ clientX: 100, clientY: 75 });
             assert.equal(elements.numlift.textContent, '50');
             click('compare');
             await preview();

@@ -94,7 +94,8 @@ vm.runInNewContext(await load('main.js'), {
     querySelectorAll: () => [{ checked: true, getAttribute: () => shape }],
   },
 });
-assert.equal(controls.apply.textContent, '创建外观图层');
+assert.equal(controls.apply.textContent, '生成选区玻璃');
+assert.equal(controls.apply.disabled, true, 'no marquee yet');
 assert.equal(controls.tabmore, undefined);
 controls.tab7.click();
 controls.shape2.click();

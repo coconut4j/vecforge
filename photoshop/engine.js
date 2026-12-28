@@ -83,7 +83,7 @@ export async function readPixels(doc, selection, area, layerID, allowFull = fals
   }
 }
 
-export async function generate(ctx, pass, shape, p, { silhouette, source } = {}, preview) {
+export async function generate(ctx, pass, shape, p, { silhouette, source, existing } = {}, preview) {
   if (!app.documents.length) throw Error('请先打开文档。');
   const doc = app.activeDocument;
   if (doc.mode !== constants.DocumentMode.RGB || doc.bitsPerChannel !== constants.BitsPerChannelType.EIGHT)
@@ -91,54 +91,84 @@ export async function generate(ctx, pass, shape, p, { silhouette, source } = {},
   const area = region(doc, shape, pass, p, silhouette);
   if (shape === 'selection' && (source || preview) && !doc.selection?.bounds)
     throw Error('请先在 PS 里建立选区，或改用图层轮廓。');
+  // Selection glass refracts the visible composite. No separate background
+  // layer has to be bound; 'visible' is the cache key used for that sample.
+  const backdrop =
+    source || (shape === 'selection' && pass === 'layer' ? { composite: true, id: 'visible', bounds: area } : undefined);
+  const layerID = (layer) => (layer?.composite ? null : layer?.id);
   const { w, h, read, scale } = frame(doc, area, preview);
-  const sample = (layer) => (preview ? read(layer) : readPixels(doc, false, area, layer?.id));
-  if (preview?.original) return { w, h, pixels: await read(source || silhouette) };
-  let mask = shape === 'selection' ? (preview ? await read() : await readPixels(doc, true, area)) : undefined;
-  if (mask && preview && (!mask.some((a) => a >= 128) || !mask.some((a) => a < 128)))
-    throw Error('请先建立局部选区，不能全选或留空。');
-  if (silhouette) {
-    const pixels = await sample(silhouette);
-    mask = new Uint8Array(w * h);
-    for (let i = 0; i < mask.length; i++) mask[i] = pixels[4 * i + 3];
-    if (!mask.some((a) => a >= 128) || !mask.some((a) => a < 128))
-      throw Error('请选择带透明轮廓的文字或图形层。');
+  const sample = (layer) => (preview ? read(layer) : readPixels(doc, false, area, layerID(layer)));
+  if (preview?.original) return { w, h, pixels: await read(backdrop || silhouette) };
+  let history = null,
+    wasVisible = true,
+    committed = false;
+  if (existing && !preview) {
+    history = await ctx.hostControl.suspendHistory({ documentID: doc.id, name: 'VecForge · 更新液态玻璃' });
+    wasVisible = existing.visible;
+    existing.visible = false;
   }
-  const src = pass === 'layer' ? await sample(source) : new Uint8Array(0);
-  if (source && pass === 'layer') {
-    for (let i = 0; i < src.length; i += 4) {
-      const alpha = src[i + 3] / 255;
-      src[i + 3] = 255;
-      for (let c = 0; c < 3; c++) src[i + c] = Math.round(src[i + c] * alpha + 255 * (1 - alpha));
+  try {
+    let mask = shape === 'selection' ? (preview ? await read() : await readPixels(doc, true, area)) : undefined;
+    if (mask && preview && (!mask.some((a) => a >= 128) || !mask.some((a) => a < 128)))
+      throw Error('请先建立局部选区，不能全选或留空。');
+    if (silhouette) {
+      const pixels = await sample(silhouette);
+      mask = new Uint8Array(w * h);
+      for (let i = 0; i < mask.length; i++) mask[i] = pixels[4 * i + 3];
+      if (!mask.some((a) => a >= 128) || !mask.some((a) => a < 128))
+        throw Error('请选择带透明轮廓的文字或图形层。');
+    }
+    const src = pass === 'layer' ? await sample(backdrop) : new Uint8Array(0);
+    if (backdrop && pass === 'layer') {
+      for (let i = 0; i < src.length; i += 4) {
+        const alpha = src[i + 3] / 255;
+        src[i + 3] = 255;
+        for (let c = 0; c < 3; c++) src[i + c] = Math.round(src[i + c] * alpha + 255 * (1 - alpha));
+      }
+    }
+    if (ctx.isCancelled) return;
+    const rgba = render(
+      src,
+      w,
+      h,
+      field(w, h, p, shape, mask),
+      p,
+      pass,
+      area.scale ? area.scale * scale : undefined,
+    );
+    if (preview?.canvas)
+      return {
+        w,
+        h,
+        pixels: rgba,
+        hide: existing ? [existing] : silhouette && pass === 'layer' ? [silhouette] : [],
+      };
+    if (preview) return pass === 'layer' ? { w, h, pixels: src, front: rgba } : { w, h, pixels: rgba };
+    if (ctx.isCancelled) return;
+    const name = pass === 'layer' ? 'VecForge · 液态玻璃' : 'VecForge · 透明质感';
+    const anchor = silhouette ?? source;
+    await writePixels(
+      ctx,
+      doc,
+      area,
+      rgba,
+      name,
+      !existing &&
+        anchor &&
+        (async (output) => {
+          await output.move(anchor, constants.ElementPlacement.PLACEBEFORE);
+          if (silhouette && pass === 'layer') silhouette.visible = false;
+        }),
+      existing,
+    );
+    if (existing) existing.visible = wasVisible;
+    committed = !ctx.isCancelled;
+  } finally {
+    if (history != null) {
+      if (existing && existing.visible !== wasVisible) existing.visible = wasVisible;
+      await ctx.hostControl.resumeHistory(history, committed);
     }
   }
-  if (ctx.isCancelled) return;
-  const rgba = render(
-    src,
-    w,
-    h,
-    field(w, h, p, shape, mask),
-    p,
-    pass,
-    area.scale ? area.scale * scale : undefined,
-  );
-  if (preview?.canvas) return { w, h, pixels: rgba, hide: silhouette && pass === 'layer' ? [silhouette] : [] };
-  if (preview) return pass === 'layer' ? { w, h, pixels: src, front: rgba } : { w, h, pixels: rgba };
-  if (ctx.isCancelled) return;
-  const name = pass === 'layer' ? 'VecForge · 液态玻璃' : 'VecForge · 透明质感';
-  const anchor = silhouette ?? source;
-  await writePixels(
-    ctx,
-    doc,
-    area,
-    rgba,
-    name,
-    anchor &&
-      (async (output) => {
-        await output.move(anchor, constants.ElementPlacement.PLACEBEFORE);
-        if (silhouette && pass === 'layer') silhouette.visible = false;
-      }),
-  );
 }
 
 export async function writePixels(ctx, doc, area, rgba, name, arrange, existing) {

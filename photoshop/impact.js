@@ -28,6 +28,8 @@ export function gesture(x, y, dx, dy, span) {
 }
 
 // A stable, unwarped source map avoids aiming at moving fragments.
+import { createDragTracker } from './drag';
+
 export function bindImpactMap(get, p, queue) {
   const map = get('map'),
     marker = get('marker');
@@ -57,21 +59,21 @@ export function bindImpactMap(get, p, queue) {
     mark();
     queue(moving);
   }
+  const pointer = createDragTracker({
+    onMove: (e) => update(e, true),
+    onEnd: (e, cancelled) => {
+      if (start && !cancelled && e) update(e, false);
+      start = null;
+    },
+  });
   map.addEventListener('pointerdown', (e) => {
     const rect = map.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    pointer.cancel();
     start = { x: e.clientX, y: e.clientY, rect };
-    if (e.pointerId != null) map.setPointerCapture?.(e.pointerId);
+    pointer.start(e, { surface: map });
     update(e, true);
   });
-  map.addEventListener('pointermove', (e) => update(e, true));
-  map.addEventListener('pointerup', (e) => {
-    update(e, false);
-    start = null;
-  });
-  map.addEventListener('pointercancel', () => {
-    start = null;
-  });
   mark();
-  return mark;
+  return Object.assign(mark, { cancel: pointer.cancel });
 }

@@ -12,7 +12,7 @@
     "build:single": "tsc -b && node scripts/build-singlefile.mjs",
     "preview": "vite preview",
     "build:glass": "node scripts/build-glass-plugin.mjs",
-    "test:glass": "npm run build:glass && node scripts/test-glass.mjs && node scripts/test-studio.mjs && node scripts/test-panel-lens.mjs"
+    "test:glass": "npm run build:glass && node scripts/test-drag.mjs && node scripts/test-glass.mjs && node scripts/test-studio.mjs && node scripts/test-panel-lens.mjs"
   },
   "dependencies": {
     "dompurify": "^3.5.2",

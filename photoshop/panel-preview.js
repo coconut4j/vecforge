@@ -1,5 +1,6 @@
 import { gesture } from './impact';
 import { jpeg } from './preview';
+import { createDragTracker } from './drag';
 
 const el = (id) => document.getElementById(id);
 
@@ -21,6 +22,15 @@ export function panelPreview(render, direction) {
   let start,
     moved = false,
     drafting = false;
+  const pointer = createDragTracker({
+    onMove: (e) => {
+      if (start) aim(e, true);
+    },
+    onEnd: (e, cancelled) => {
+      if (start && !cancelled && e) aim(e, false);
+      start = null;
+    },
+  });
   stage.addEventListener('pointerdown', (e) => {
     moved = false;
     if (!active || folded || original || !direction()) return;
@@ -33,8 +43,9 @@ export function panelPreview(render, direction) {
       if (x < 0 || x > 1 || y < 0 || y > 1) return;
       focus = { x, y, span: Math.max((box.w * rect.width) / w, (box.h * rect.height) / h) };
     }
+    pointer.cancel();
     start = { x: e.clientX, y: e.clientY, focus };
-    if (e.pointerId != null) stage.setPointerCapture?.(e.pointerId);
+    pointer.start(e, { surface: stage });
   });
   function aim(e, moving) {
     if (!start) return;
@@ -54,14 +65,6 @@ export function panelPreview(render, direction) {
     );
     update(moving);
   }
-  stage.addEventListener('pointermove', (e) => aim(e, true));
-  stage.addEventListener('pointerup', (e) => {
-    aim(e, false);
-    start = null;
-  });
-  stage.addEventListener('pointercancel', () => {
-    start = null;
-  });
   function fit() {
     const height = el('workspace').getBoundingClientRect?.().height || 540;
     const h = Math.round(Math.min(360, Math.max(height * 0.24, height - 435), height * 0.42));
@@ -80,8 +83,8 @@ export function panelPreview(render, direction) {
         const result = await render({
           cache,
           original,
-          maxWidth: draft ? 256 : 860,
-          maxHeight: draft ? 160 : 560,
+          maxWidth: draft ? 180 : 720,
+          maxHeight: draft ? 112 : 460,
         });
         if (id !== generation || queued) continue;
         const url = await jpeg(result);
@@ -122,11 +125,12 @@ export function panelPreview(render, direction) {
             worker = null;
           });
       },
-      moving ? 24 : 12,
+      moving ? 52 : 20,
     );
   }
-  function stop() {
+  function stop(keepBackdrop = false) {
     generation++;
+    pointer.cancel();
     start = null;
     moved = false;
     active = false;
@@ -134,13 +138,16 @@ export function panelPreview(render, direction) {
     clearTimeout(timer);
     clearTimeout(settle);
     timer = null;
-    cache = new Map();
+    if (keepBackdrop) {
+      for (const key of Array.from(cache.keys()))
+        if (!key.endsWith(',visible')) cache.delete(key);
+    } else cache = new Map();
     el('monitor').style.display = 'none';
     img.style.display = 'none';
     return worker;
   }
-  function show(ready, keepOriginal = false) {
-    stop();
+  function show(ready, keepOriginal = false, keepBackdrop = false) {
+    stop(keepBackdrop);
     if (!ready) return;
     active = true;
     original = keepOriginal && original;
@@ -175,5 +182,13 @@ export function panelPreview(render, direction) {
     folded = !folded;
     show(true, true);
   });
-  return { show, stop, update, fit };
+  return {
+    show,
+    stop,
+    update,
+    fit,
+    hasBackdrop() {
+      return Array.from(cache.keys()).some((key) => key.endsWith(',visible'));
+    },
+  };
 }

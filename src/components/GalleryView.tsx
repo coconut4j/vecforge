@@ -166,7 +166,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             <Sparkles size={20} className="text-emerald-300"/>
             <div className="flex-1">
               <div className="font-semibold text-sm">VecForge Studio · 常驻面板版（UXP）</div>
-              <div className="text-xs mt-1 text-zinc-300">破碎玻璃可读取钢笔路径定位，支持画布预览。波普圆点、虚点线等 6 种 SVG 素材可直接置入智能对象。</div>
+              <div className="text-xs mt-1 text-zinc-300">液态玻璃直接用 PS 任意形状选区生成，同选区调参可反复更新；破碎支持钢笔定位与画布预览；8 种 SVG 素材可置入智能对象。</div>
               <div className="text-xs mt-1 text-zinc-400">不用 Creative Cloud：解压后把整个文件夹复制到 UXP\Plugins\External，PS 里勾选开发者模式并重启（仅首次）</div>
             </div>
             <span className="text-xs text-emerald-300">下载面板版 ZIP</span><Download size={18} className="text-emerald-300"/>
