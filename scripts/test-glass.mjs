@@ -390,6 +390,14 @@ assert.deepEqual(rows(40, { lead: 50 }), [25, 34]);
 assert.deepEqual(rows(40), rows(80));
 assert.notDeepEqual(rows(40), rows(40, { curve: 100 }));
 assert.notDeepEqual(rows(60), rows(60, { squeeze: 50 }));
+// Every 1px stroke must survive the strongest vertical compression.
+for (let y = 25; y < 35; y++) {
+  const thin = new Uint8Array(strip.length);
+  thin.set([210, 0, 0, 255], (120 * y + 60) * 4);
+  const out = wrapStrip(thin, mask, 120, 60, 25, 10, { ...wrapDefaults, squeeze: 70 });
+  const sum = out.filter((_, i) => i % 4 === 3).reduce((a, b) => a + b);
+  assert.ok(Math.abs(sum - 255 * 0.3) <= 1);
+}
 console.log('Portrait wrap: layer order, visibility, lead, arc, direction and foreshortening passed');
 
 doc.activeLayers = [source];
@@ -407,6 +415,13 @@ for (const pattern of [0, 1, 2]) {
   assert.equal(full[3], 0);
   assert.ok(full.some((v) => v > 0));
   assert.deepEqual(full.slice(32 * 16 * 4), half);
+  for (const paper of [0, 1]) {
+    const solid = Uint8Array.from(rgba, (a, i) => i % 4 === 3 ? a : 255 * paper);
+    const result = screenPixels(solid, 32, 32, 12, 48, { ...settings, paper });
+    assert.ok(result.every((v, i) => i % 4 !== 3 || v === solid[i]));
+  }
+  const tiny = screenPixels(rgba, 32, 32, 12, 48, { ...settings, pitch: 0.5 });
+  assert.ok(tiny.every((v, i) => i % 4 !== 3 || i === 3 || v === tiny[7]));
 }
 console.log('Portrait screen: alpha and document phase passed');
 
@@ -642,4 +657,36 @@ console.log('Seven live previews, pyramid alignment, cache, cancel and full reso
   console.log(
     'Panel bindings passed: nested wrap, silhouette glass, alpha burst, duplicate, deletion and document switch',
   );
+}
+
+// Exercise the same TypeScript kernel as the panel, independently of Photoshop.
+{
+  const { build } = await import('esbuild');
+  const { outputFiles } = await build({
+    entryPoints: ['src/effects/kernel.ts'], bundle: true, write: false, format: 'esm',
+  });
+  const { deform, initial, chrome } = await import(
+    'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
+  );
+  const w = 32, h = 24;
+  const rgba = Uint8Array.from({ length: w * h * 4 }, (_, i) => i % 4 === 3 ? 95 : i % 251);
+  const neutral = Uint8Array.from(rgba, (_, i) => i % 4 === 3 ? 255 : 128);
+  const original = new Uint8ClampedArray(rgba);
+  assert.deepEqual(deform(rgba, w, h, initial, false, neutral), original);
+  assert.deepEqual(deform(rgba, w, h, initial, false, new Uint8Array(rgba.length)), original);
+  for (let style = 0; style < 5; style++)
+    assert.deepEqual(deform(rgba, w, h, { ...initial, style, amount: 0 }, true), original);
+
+  // Padding changes near the document edge must not move the ripple centre.
+  const ripple = deform(rgba, w, h, initial, false);
+  const padded = new Uint8Array((h + 6) * w * 4);
+  padded.set(rgba, w * 4);
+  const shifted = deform(padded, w, h + 6, initial, false, undefined, { x: 0, y: 1, w, h });
+  assert.deepEqual(shifted.slice(w * 4, (h + 1) * w * 4), ripple);
+
+  const silhouette = Uint8Array.from({ length: w * h }, (_, i) => i % w < 14 ? 255 : 0);
+  const metal = chrome(silhouette, w, h, initial);
+  assert.notDeepEqual(metal, chrome(silhouette, w, h, { ...initial, phase: 90 }));
+  assert.deepEqual(new Uint8Array(metal.filter((_, i) => i % 4 === 3)), silhouette);
+  console.log('Neutral displacement, zero strength, ripple alignment and metal reflections passed');
 }

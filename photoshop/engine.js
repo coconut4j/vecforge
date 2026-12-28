@@ -95,6 +95,8 @@ export async function generate(ctx, pass, shape, p, { silhouette, source } = {},
   const sample = (layer) => (preview ? read(layer) : readPixels(doc, false, area, layer?.id));
   if (preview?.original) return { w, h, pixels: await read(source || silhouette) };
   let mask = shape === 'selection' ? (preview ? await read() : await readPixels(doc, true, area)) : undefined;
+  if (mask && preview && (!mask.some((a) => a >= 128) || !mask.some((a) => a < 128)))
+    throw Error('请先建立局部选区，不能全选或留空。');
   if (silhouette) {
     const pixels = await sample(silhouette);
     mask = new Uint8Array(w * h);

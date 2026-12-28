@@ -540,6 +540,7 @@ for (const mode of [1, 2, 3, 4, 5, 6, 7]) {
   const live = controls.live.click();
   await wait(120);
   assert.equal(doc.layers.length, 3, 'mode ' + mode + ': ' + controls.status.textContent);
+  if (mode === 1 || mode === 3) assert.equal(original.visible, false);
   controls['live-cancel'].click();
   await live;
   assert.deepEqual(doc.layers, [foreground, original]);

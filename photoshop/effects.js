@@ -157,17 +157,17 @@ export async function apply(ctx, mode, p, preview, inputs) {
     const k = i * 4 + 3;
     if (mask) src[k] = Math.round((src[k] * mask[i]) / 255);
     if (alpha) alpha[i] = src[k];
-    if (src[k] >= 128) inside = true;
+    if (src[k] >= (alpha ? 128 : 1)) inside = true;
     else outside = true;
   }
-  if (!inside) throw Error('没有找到不透明内容，请检查选区和图层。');
+  if (!inside) throw Error('没有找到可处理的内容，请检查选区和图层透明度。');
   if (alpha && !outside) throw Error('金属效果需要透明轮廓或局部选区。');
   if (preview?.original) return { w, h, pixels: src, front: layers ? await read(layers.front) : undefined };
   if (ctx.isCancelled) return;
   if (mode === 5) {
     const result = screenPixels(src, w, h, area.left * scale, area.top * scale, {
       ...p,
-      pitch: Math.max(1, p.pitch * scale),
+      pitch: p.pitch * scale,
     });
     if (preview) return { w, h, pixels: result, white: p.paper !== 1 };
     if (!result.some((v, i) => i % 4 === 3 && v)) throw Error('没有生成可见纹理，请切换黑线或白线。');
@@ -197,8 +197,16 @@ export async function apply(ctx, mode, p, preview, inputs) {
     return;
   }
   const out = alpha ? chrome(alpha, w, h, p) : deform(src, w, h, p, mode === 3, map, box);
-  if (preview) return { w, h, pixels: out };
-  if (!ctx.isCancelled) await writePixels(ctx, doc, area, out, 'VecForge · ' + names[mode], arrange);
+  // A transformed layer composited over its source leaves the old glyphs visible.
+  const replace = inputs && !selection && mode !== 2;
+  if (preview) return { w, h, pixels: out, hide: replace ? [layer] : [] };
+  if (ctx.isCancelled) return;
+  if (!out.some((value, i) => i % 4 === 3 && value))
+    throw Error('变形结果超出画布，请减小强度或移动素材。');
+  await writePixels(ctx, doc, area, out, 'VecForge · ' + names[mode], replace ? async (output) => {
+    await arrange(output);
+    layer.visible = false;
+  } : arrange);
 }
 
 export const recipes = [

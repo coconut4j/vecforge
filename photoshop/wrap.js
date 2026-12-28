@@ -43,18 +43,24 @@ export function wrapStrip(src, map, w, h, top, height, p) {
       scale = 1 - (p.squeeze * f) / 100;
     for (let y = 0; y < h; y++) {
       const v = mid + (y - mid + shift) / scale;
-      if (v <= -1 || v >= h) continue;
-      const row = Math.floor(v),
-        a = v - row,
-        i = 4 * (row * w + x),
-        j = i + w * 4,
-        k = 4 * (y * w + x);
-      const s = row < 0 ? 0 : (1 - a) * src[i + 3],
-        r = row + 1 >= h ? 0 : a * src[j + 3];
-      if (s + r === 0) continue;
-      out[k + 3] = s + r;
-      for (let c = 0; c < 3; c++)
-        out[k + c] = ((s ? src[i + c] * s : 0) + (r ? src[j + c] * r : 0)) / (s + r);
+      // Integrate the projected pixel footprint. At 70% squeeze a point
+      // sample can skip two complete rows, erasing fine horizontal strokes.
+      const start = v + 0.5 - 0.5 / scale, end = v + 0.5 + 0.5 / scale;
+      let alpha = 0, red = 0, green = 0, blue = 0;
+      for (let row = Math.max(0, Math.floor(start)); row < Math.min(h, end); row++) {
+        const i = (row * w + x) * 4;
+        const weight = (Math.min(end, row + 1) - Math.max(start, row)) * src[i + 3];
+        alpha += weight;
+        red += src[i] * weight;
+        green += src[i + 1] * weight;
+        blue += src[i + 2] * weight;
+      }
+      if (!alpha) continue;
+      const k = (y * w + x) * 4;
+      out[k + 3] = alpha * scale;
+      out[k] = red / alpha;
+      out[k + 1] = green / alpha;
+      out[k + 2] = blue / alpha;
     }
   }
   return out;

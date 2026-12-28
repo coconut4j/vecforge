@@ -47,6 +47,7 @@ export function layout(mode, p, options, button, render) {
     list = sliders.slice(0, 4),
     note = '新图层放在素材上方。有选区时只处理选区。';
   let fields = [['source', '素材图层']];
+  if ([0, 1, 3].includes(mode)) note = '无选区时隐藏原层，有选区时保留原层。';
   switch (mode) {
     case 1:
       fields = [
@@ -60,12 +61,17 @@ export function layout(mode, p, options, button, render) {
       break;
     case 2:
       fields = [['source', '透明底字形或标志']];
-      list = sliders.slice(3);
+      list = [
+        ['amount', '反射强度 %', -95, 95],
+        ['phase', '反射相位 °', 0, 360],
+        sliders[3],
+        ...sliders.slice(4),
+      ];
       extra = options('finish', finishes);
       break;
     case 3:
       fields = [['source', '文字或图案']];
-      list = sliders.slice(0, 3);
+      list = sliders.slice(0, p.style === 0 || p.style === 2 ? 3 : 1);
       extra = options('style', styles);
       break;
     case 4:
@@ -87,7 +93,13 @@ export function layout(mode, p, options, button, render) {
         ['front', '人物 · 透明背景'],
         ['source', '背景'],
       ];
-      list = interaction;
+      const lighting = p.pass === 0 || p.pass === 1;
+      list = interaction.filter(([key]) => {
+        if (p.pass === 0 || key === 'reachPx') return true;
+        if (p.pass === 2) return key === 'drift';
+        if (p.pass === 3) return key === 'bleed';
+        return ['sun', 'glow', 'cast'].includes(key);
+      });
       extra =
         '<div class="options">' +
         recipes
@@ -100,8 +112,7 @@ export function layout(mode, p, options, button, render) {
           .join('') +
         '</div>' +
         options('pass', passes) +
-        '<div class="hint">轮廓光颜色</div>' +
-        options('tint', tints);
+        (lighting ? '<div class="hint">轮廓光颜色</div>' + options('tint', tints) : '');
       note = '合成层放在人物上方。背景有透明区域时，完整合成会隐藏两张原层。';
       break;
     case glass:

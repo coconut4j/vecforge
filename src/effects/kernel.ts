@@ -38,20 +38,6 @@ export function envelope(u: number, p: Params) {
       return [a * s * 0.65, 1];
   }
 }
-export function shift(x: number, y: number, w: number, h: number, p: Params, map?: Data) {
-  const a = (p.angle * Math.PI) / 180;
-  const i =
-    4 * (Math.min(h - 1, Math.max(0, Math.floor(y))) * w + Math.min(w - 1, Math.max(0, Math.floor(x))));
-  const n = map
-    ? (((map[i] * 0.299 + map[i + 1] * 0.587 + map[i + 2] * 0.114 - 128) / 128) * map[i + 3]) / 255
-    : Math.sin(
-        (Math.hypot(x - w * 0.5, y - h * 0.5) / Math.min(w, h)) * Math.PI * 2 * p.cycles +
-          (p.phase * Math.PI) / 180,
-      );
-  const d = n * p.amount * 0.002 * Math.min(w, h);
-  return [Math.cos(a) * d, Math.sin(a) * d];
-}
-
 export function deform(
   src: Data,
   w: number,
@@ -61,23 +47,42 @@ export function deform(
   map?: Data,
   box = { x: 0, y: 0, w, h },
 ) {
+  if (!p.amount) return new Uint8ClampedArray(src);
   const out = new Uint8ClampedArray(w * h * 4);
-  for (let x = 0; x < w; x++) {
-    const [offset, scale] = envelope((x - box.x) / box.w, p);
-    for (let y = 0; y < h; y++) {
-      let u = x,
-        v = y;
-      if (text) v = box.y + box.h * (0.5 + ((y - box.y) / box.h - 0.5 - offset) / scale);
+  // Use the source bounds, not the variable padding clipped by the document.
+  const size = Math.min(box.w, box.h);
+  const cx = box.x + (box.w - 1) / 2, cy = box.y + (box.h - 1) / 2;
+  const angle = (p.angle * Math.PI) / 180;
+  const amplitude = p.amount * 0.002 * size;
+  const dx = Math.cos(angle) * amplitude, dy = Math.sin(angle) * amplitude;
+  const frequency = (Math.PI * 2 * p.cycles) / size, phase = (p.phase * Math.PI) / 180;
+  const offsets = text ? new Float64Array(w) : null;
+  const scales = text ? new Float64Array(w) : null;
+  if (offsets && scales) {
+    for (let x = 0; x < w; x++) {
+      const [offset, scale] = envelope((x + 0.5 - box.x) / box.w, p);
+      offsets[x] = box.h * offset;
+      scales[x] = scale;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const k = 4 * (y * w + x);
+      let u = x, v = y;
+      if (offsets && scales) v = cy + (y - cy - offsets[x]) / scales[x];
       else {
-        const [dx, dy] = shift(x, y, w, h, p, map);
-        u -= dx;
-        v -= dy;
+        const n = map
+          ? ((299 * map[k] + 587 * map[k + 1] + 114 * map[k + 2] - 128000) * map[k + 3]) / (128000 * 255)
+          : Math.sin(Math.sqrt((x - cx) ** 2 + (y - cy) ** 2) * frequency + phase);
+        u -= dx * n;
+        v -= dy * n;
       }
-      if (u < 0 || v < 0 || u > w - 1 || v > h - 1) continue;
-      const X = Math.floor(u),
-        Y = Math.floor(v),
-        a = u - X,
-        b = v - Y;
+      if (u <= -1 || v <= -1 || u >= w || v >= h) continue;
+      // Retain fractional coverage where the sample straddles the canvas.
+      const coverage = Math.min(1, u + 1, w - u) * Math.min(1, v + 1, h - v);
+      u = Math.max(0, Math.min(w - 1, u));
+      v = Math.max(0, Math.min(h - 1, v));
+      const X = Math.floor(u), Y = Math.floor(v), a = u - X, b = v - Y;
       const i = (Y * w + X) * 4,
         r = X < w - 1 ? 4 : 0,
         d = Y < h - 1 ? w * 4 : 0;
@@ -86,10 +91,9 @@ export function deform(
         q1 = (1 - b) * a * src[i + r + 3],
         q2 = b * (1 - a) * src[i + d + 3],
         q3 = b * a * src[i + r + d + 3];
-      const alpha = q0 + q1 + q2 + q3,
-        k = 4 * (y * w + x);
+      const alpha = q0 + q1 + q2 + q3;
       if (alpha > 0) {
-        out[k + 3] = alpha;
+        out[k + 3] = alpha * coverage;
         for (let c = 0; c < 3; c++)
           out[k + c] =
             (q0 * src[i + c] + q1 * src[i + r + c] + q2 * src[i + d + c] + q3 * src[i + r + d + c]) /
