@@ -191,11 +191,11 @@ export async function vectorDialog(doc) {
         )
         .join('') +
       '</div>';
-    dialog.innerHTML = `<div style="display:flex;flex-direction:column;width:340px;padding:10px">
+    dialog.innerHTML = `<div class="dialog" style="width:340px">
     <div class="title">SVG 素材 · 嵌入智能对象</div>${row(kinds, index, 'kind')}
-    <div style="display:flex;justify-content:center;align-items:center;background:#52565e;height:155px"><img id="svg-image" style="width:150px;height:150px"/></div>
+    <div style="display:flex;justify-content:center;align-items:center;background:#38383a;border-radius:10px;height:155px"><img id="svg-image" style="width:150px;height:150px"/></div>
     ${row(variants[index] || [], variant, 'variant')}
-    <div class="row">${colors.map((c, i) => `<div id="svg-color${i}" style="cursor:pointer;background:${c};height:20px;flex:1;margin:4px;border-radius:5px;border:2px solid ${color === c ? '#99ffe0' : '#42444a'}"></div>`).join('')}</div>
+    <div class="row">${colors.map((c, i) => `<div id="svg-color${i}" class="swatch${color === c ? ' selected' : ''}" style="background:${c}"></div>`).join('')}</div>
     ${list.map(([key, label, min, max]) => `<sp-slider id="svg-${key}" style="width:300px" min="${min}" max="${max}" value="${values[key] ?? (key === 'randomLen' ? 35 : gen.defaultParams[key])}"><sp-label slot="label">${label}</sp-label></sp-slider>`).join('')}
     <div class="row"><div id="svg-seed" class="hint"></div><div class="link" id="svg-next">换一组</div><div class="info"></div><sp-button id="svg-cancel">取消</sp-button><sp-button variant="cta" id="svg-place">置入图层</sp-button></div></div>`;
     const click = (id, fn) => el(id).addEventListener('click', fn);

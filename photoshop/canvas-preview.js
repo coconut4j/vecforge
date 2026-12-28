@@ -67,7 +67,7 @@ export async function canvasPreview(ctx, doc, mode, settings, inputs) {
   }
   const dialog = document.createElement('dialog');
   const list = controls(mode, p, lens);
-  dialog.innerHTML = `<div style="display:flex;flex-direction:column;width:328px;padding:12px">
+  dialog.innerHTML = `<div class="dialog" style="width:328px">
     <div class="title">${titles[mode]} · 画布预览</div>${map}
     <div style="display:flex;flex-direction:column;max-height:${map ? 285 : 390}px;overflow:auto">
     ${list.map(([key, label, min, max]) => `<sp-slider style="width:290px;flex-shrink:0" id="live-${key}" min="${min}" max="${max}" value="${p[key]}"><sp-label slot="label">${label}</sp-label></sp-slider>`).join('')}

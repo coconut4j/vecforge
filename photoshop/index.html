@@ -1,55 +1,90 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <style>
 html,body {display:flex;flex-direction:column;height:100%;margin:0;overflow:hidden}
-body {min-height:0;background:#202226;color:#eff1f4;font-size:12px;flex:1}
+body {min-height:0;background:#1c1c1e;color:#f5f5f7;font-size:12px;flex:1;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 #workspace {position:absolute;top:0;bottom:0;left:0;right:0;display:flex;flex-direction:column;overflow:hidden}
-header,footer {display:flex;flex-direction:column;padding:5px 8px;flex-shrink:0;background:#292c31}
-.row,.tabs,.slot,.options,.parameter,.track {display:flex;flex-direction:row;align-items:center}
-.tabs,.options {flex-wrap:wrap;margin:2px -2px}
+header,footer {display:flex;flex-direction:column;padding:9px 10px;flex-shrink:0;background:#252527}
+header {border-bottom:1px solid #38383a}
+footer {border-top:1px solid #38383a;padding-top:4px}
+.row,.slot,.options,.parameter,.track,.segments {display:flex;flex-direction:row;align-items:center}
+#tabs,#content,.panel,.group,.info,.dimension,.dialog {display:flex;flex-direction:column}
+#scroll {display:flex;flex-direction:column;overflow:auto;overflow-anchor:none;min-height:0;flex:1;padding:0 10px}
+#content,.panel,.group,.options,.slot,.parameter {flex-shrink:0}
+.panel {padding:10px 0}
 .tab,.chip,.link,.step,.track {cursor:pointer;font-size:12px}
-.tab,.chip {background:#353940;padding:5px 4px;border-radius:5px;margin:2px;text-align:center;flex-grow:1}
-.tab {width:23%;padding:5px 2px;font-size:11px}
-.tab:hover,.chip:hover,.step:hover {background:#474e56}
-.active,.active:hover {background:#96e3d0;color:#132c28;font-weight:bold}
-.link {color:#96e3d0;padding:4px}
-#scroll {display:flex;flex-direction:column;overflow:auto;overflow-anchor:none;min-height:0;flex:1;padding:0 8px}
-#content,.panel {display:flex;flex-direction:column;flex-shrink:0}
-.title {font-weight:bold;margin:7px 0 3px}
-.hint,#status,.label {font-size:11px;color:#bec3cc;line-height:15px}
-.slot {background:#2c3036;margin:3px 0;padding:3px 6px;border-radius:5px}
+.tab,.chip,.step {display:flex;align-items:center;justify-content:center;text-align:center}
+.segments,.options {background:#323235;border-radius:9px;padding:2px}
+.segments {flex:1;min-width:0;background:#19191b}
+.options {flex-wrap:wrap;margin:3px 0}
+.tab,.chip {color:#e5e5ea;min-height:25px;padding:0 4px;border-radius:7px;flex-grow:1}
+.tab {font-size:11px;flex:1;white-space:nowrap;padding:0 1px}
+#vectors {flex-shrink:0;margin-left:6px}
+.menu .chip {width:44%;margin:1px}
+.tab:hover,.chip:hover,.step:hover {background:#454548}
+.active,.active:hover {background:#606064;color:#fff;font-weight:bold}
+.link {color:#70baff;padding:5px;flex-shrink:0}
+.link:hover {color:#b3dcff}
+.action,.quick .chip {background:#3a3a3c;color:#88c6ff;border-radius:7px;padding:5px 9px}
+.action:hover,.quick .chip:hover {background:#4c4c50}
+.quick {background:#1c1c1e;padding:0;margin:6px -2px 0}
+.quick .chip {margin:2px;padding:0 5px;min-height:27px}
+.title {font-size:13px;font-weight:bold;margin:10px 2px 6px}
+.hint,#status,.label {font-size:11px;color:#bababf;line-height:16px}
+.note {margin:7px 3px 0}
+.group,.slot {background:#2c2c2e;border-radius:11px;padding:5px 9px}
+.slot {margin-bottom:5px;padding:8px 9px}
 .info {flex:1;min-width:0;margin-right:4px}
-.slot .info {display:flex;flex-direction:column}
-.value {font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.label,#status {color:#96e3d0}
-.parameter {height:30px;flex-shrink:0}
-.caption {width:68px;font-size:11px}
-.step {width:19px;text-align:center;padding:4px 0;border-radius:4px;color:#d4d9df}
-.track {flex:1;height:26px;margin:0 4px}
+.value {font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.layer {width:22px;height:22px;flex-shrink:0;margin-right:9px;position:relative}
+.sheet {position:absolute;width:15px;height:12px;border:1px solid #84c5ff;border-radius:4px;background:#2c2c2e;left:1px;top:6px}
+.front {left:5px;top:2px;background:#366696}
+.parameter {height:32px}
+.caption {width:66px;font-size:11px;color:#e5e5ea;flex-shrink:0}
+.step {width:20px;height:24px;border-radius:6px;color:#d1d1d6;font-size:15px}
+.track {flex:1;height:28px;margin:0 7px}
 .rail,.fill {display:flex;flex-direction:row;border-radius:3px;height:4px;align-items:center}
-.rail {width:100%;background:#494f58}
-.fill {background:#96e3d0;justify-content:flex-end}
-.knob {width:10px;height:10px;border-radius:5px;background:#ddfff6;flex-shrink:0;margin-right:-5px}
-input {box-sizing:border-box;background:#343840;color:#f2f5fa;border:1px solid #494f58;border-radius:4px;font-size:12px;height:23px;padding:2px 4px}
-.number {width:42px;text-align:right;margin-left:2px}
-#monitor {display:none;flex-direction:column;flex-shrink:0;padding:0 8px;background:#191b1f}
-#quality {max-height:45px;overflow:auto}
-#stage {display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer}
-footer {border-top:1px solid #3b3e43}
-#live,#apply {flex:1;min-width:0;margin-top:3px}
+.rail {width:100%;background:#57575b}
+.fill {background:#2997ff;justify-content:flex-end}
+.knob {width:13px;height:13px;border-radius:7px;background:#fff;flex-shrink:0;margin-right:-6px}
+input {box-sizing:border-box;background:#414144;color:#fff;border:1px solid #505054;border-radius:6px;font-size:12px;height:24px;padding:2px 5px}
+input:focus {border-color:#64b5ff}
+.number {width:43px;text-align:right;margin-left:3px}
+.dimension {flex-direction:row;align-items:center;flex:1;min-width:0;margin-right:8px}
+.dimension input {margin-left:5px;flex:1;min-width:0}
+#lensCorner {width:80px;text-align:right}
+.dimensions {margin:3px 0}
+#lensSize {color:#88c6ff}
+#monitor {display:none;flex-direction:column;flex-shrink:0;padding:0 10px;background:#161618}
+#quality,#status {max-height:48px;overflow:auto}
+#stage {display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;background:#101012;border-radius:9px;margin-bottom:7px}
+#live,#apply {flex:1;min-width:0;margin:3px 0 0}
+#live {margin-right:8px}
+.dialog {background:#252527;color:#f5f5f7;padding:12px}
+.dialog .title {margin:0 0 9px;font-size:14px}
+.swatch {cursor:pointer;height:22px;flex:1;margin:5px 3px;border-radius:8px;border:2px solid #424244}
+.selected {border-color:#64b5ff}
 </style>
 </head>
 <body>
 <div id="workspace">
-<header><div class="tabs" id="tabs"></div></header>
-<div id="monitor">
-<div class="row"><div id="quality" class="info hint"></div><div class="link" id="compare">看原图</div><div class="link" id="reload">刷新</div><div class="link" id="collapse">收起</div></div>
-<div id="stage"><img id="proof" draggable="false" style="display:none"/></div>
-</div>
-<div id="scroll"><div id="content"></div></div>
-<footer><div class="row"><div id="status" class="info"></div><div class="link" id="reset">重置参数</div></div><div class="row"><sp-button id="live" variant="cta">画布预览…</sp-button><sp-button id="apply">直接生成</sp-button></div></footer>
+  <header><div id="tabs"></div></header>
+  <div id="monitor">
+    <div class="row">
+      <div id="quality" class="info hint"></div>
+      <div class="link" id="compare">看原图</div>
+      <div class="link" id="reload">刷新</div>
+      <div class="link" id="collapse">收起</div>
+    </div>
+    <div id="stage"><img id="proof" draggable="false" style="display:none"/></div>
+  </div>
+  <div id="scroll"><div id="content"></div></div>
+  <footer>
+    <div class="row"><div id="status" class="info" role="status"></div><div class="link" id="reset">重置参数</div></div>
+    <div class="row"><sp-button id="live">画布预览…</sp-button><sp-button id="apply" variant="cta">生成</sp-button></div>
+  </footer>
 </div>
 <script src="main.js"></script>
 </body></html>

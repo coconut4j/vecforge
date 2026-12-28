@@ -10,18 +10,6 @@ import { writePixels } from './engine';
 import { defaults, glassSliders } from './studio-model';
 
 const { constants } = require('photoshop');
-const accent = '#96e3d0',
-  muted = '#acaabb',
-  raised = '#353940';
-const row = 'display:flex;flex-direction:row;align-items:center;';
-const center = row + 'justify-content:center;';
-const card = 'border-radius:9px;';
-const grow = 'flex:1;min-width:0;';
-const small = 'font-size:11px;color:' + muted + ';';
-const bold = 'font-weight:bold;';
-const column = 'display:flex;flex-direction:column;';
-const box = (content, style = '', id = '') =>
-  `<div style="${style}"${id ? ' id="' + id + '"' : ''}>${content}</div>`;
 const shapes = ['椭圆', '圆角矩形', '胶囊'];
 const lookKeys = [
   'shape',
@@ -96,22 +84,10 @@ export function createLensPanel(onChange) {
     cancelDrag();
     if (layerId != null && !locate(layerId)) layerId = null;
     const events = [];
-    const btn = (id, label, fn, style = '') => {
+    const btn = (id, label, fn, cls) => {
       events.push([id, fn]);
-      return box(label, 'cursor:pointer;' + style, id);
+      return `<div class="${cls}" id="${id}">${label}</div>`;
     };
-    const chip = (id, label, fn, on = false) =>
-      btn(
-        id,
-        label,
-        fn,
-        center +
-          card +
-          'padding:6px 6px;margin:2px;font-size:12px;flex-grow:1;' +
-          (on
-            ? 'background-color:' + accent + ';color:#20192f;' + bold
-            : 'background-color:' + raised + ';color:#e3e0ef;'),
-      );
     const change = () => {
       if (onChange) onChange();
     };
@@ -126,13 +102,8 @@ export function createLensPanel(onChange) {
     const slider = (spec) => range(spec, p, events, onChange);
     let corner = '';
     if (p.shape === 6) {
-      corner = box(
-        box('圆角 / px', small + grow) +
-          '<input type="text" id="lensCorner" value="' +
-          radius(p) +
-          '" style="width:96px;height:27px;background-color:#343840;border:1px solid #494f58;border-radius:6px;color:#fafaff;padding:3px 7px;"/>',
-        row + 'margin:6px 0 2px;',
-      );
+      corner = `<div class="parameter"><div class="info">圆角</div>
+        <input type="text" id="lensCorner" value="${radius(p)}"/></div>`;
       events.push([
         'lensCorner',
         (e) => {
@@ -149,15 +120,8 @@ export function createLensPanel(onChange) {
     const shownW = liveBox && !sizeDirty ? liveBox.right - liveBox.left : p.pxWidth;
     const shownH = liveBox && !sizeDirty ? liveBox.bottom - liveBox.top : p.pxHeight;
     const sizeField = (key, label, value) =>
-      box(
-        box(label + ' / px', small) +
-          '<input type="text" id="' +
-          key +
-          '" value="' +
-          value +
-          '" style="width:82px;height:27px;background-color:#343840;border:1px solid #494f58;border-radius:6px;color:#fafaff;padding:3px 7px;"/>',
-        column + grow,
-      );
+      `<div class="dimension"><div class="hint">${label}</div>
+        <input type="text" id="${key}" value="${value}"/></div>`;
     for (const [key, dim] of [
       ['lensWidth', 'pxWidth'],
       ['lensHeight', 'pxHeight'],
@@ -188,35 +152,25 @@ export function createLensPanel(onChange) {
       draw();
       change();
     };
-    const html =
-      box('', small + 'color:#96e3d0;' + (!liveBox ? 'display:none;' : ''), 'lensSize') +
-      '<div class="options">' +
-      shapes.map((name, i) => chip('lensshape' + i, name, () => setShape(i), p.shape === 5 + i)).join('') +
-      '</div>' +
-      (p.shape === 5 ? slider(['roundness', '弧度 %', 0, 100]) : '') +
-      corner +
-      box(
-        sizeField('lensWidth', '宽', shownW) +
-          sizeField('lensHeight', '高', shownH) +
-          btn(
-            'lensCircle',
-            '正圆',
-            makeCircle,
-            center +
-              card +
-              'padding:6px;margin-top:12px;background-color:' +
-              raised +
-              ';color:' +
-              accent +
-              ';',
-          ),
-        row,
-      ) +
-      '<div class="title">外观</div>' +
-      [2, 5, 6].map((i) => slider(glassSliders[i])).join('') +
-      '<div class="title">折射 · 生成时生效</div>' +
-      [1, 3, 4, 7].map((i) => slider(glassSliders[i])).join('');
-    root.innerHTML = '<div style="' + column + 'width:100%;">' + html + '</div>';
+    root.innerHTML = `<div class="panel">
+      <div class="hint" id="lensSize"></div>
+      <div class="options">${shapes.map((name, i) =>
+        btn('lensshape' + i, name, () => setShape(i), p.shape === 5 + i ? 'chip active' : 'chip'),
+      ).join('')}</div>
+      <div class="title">尺寸 · px</div>
+      <div class="group">
+        <div class="row dimensions">
+          ${sizeField('lensWidth', '宽', shownW)}
+          ${sizeField('lensHeight', '高', shownH)}
+          ${btn('lensCircle', '正圆', makeCircle, 'link action')}
+        </div>
+        ${p.shape === 5 ? slider(['roundness', '弧度 %', 0, 100]) : corner}
+      </div>
+      <div class="title">外观</div>
+      <div class="group">${[2, 5, 6].map((i) => slider(glassSliders[i])).join('')}</div>
+      <div class="title">折射 · 生成时生效</div>
+      <div class="group">${[1, 3, 4, 7].map((i) => slider(glassSliders[i])).join('')}</div>
+    </div>`;
     el('lensSize').textContent = infoText(liveBox);
     for (const [id, fn, event] of events) el(id).addEventListener(event || 'click', fn);
   }

@@ -22,7 +22,7 @@ let mode = shards,
   fields = [];
 const setStatus = (s, error = false) => {
   el('status').textContent = s;
-  el('status').style.color = error ? '#ffac99' : '#96e3d0';
+  el('status').style.color = error ? '#ff9f94' : '#c7c7cc';
 };
 const preview = panelPreview(
   (options) => processEffect({}, mode, states[mode], resolve(), options),
@@ -51,27 +51,22 @@ const preview = panelPreview(
 function fitPanelHeight() {
   preview.fit();
 }
+const label = (i) =>
+  ({ [LENS]: '液态玻璃', [glass]: '玻璃轮廓', 1: '贴图置换', 6: '人景合成', 5: '线描网点' })[i] || titles[i];
 function drawTabs() {
   const ids = [LENS, shards, 4, glass, 6, 5, 2, 0, 1, 3];
-  const label = (i) =>
-    i === LENS
-      ? '液态玻璃'
-      : i === glass
-        ? '玻璃轮廓'
-        : i === 1
-          ? '贴图置换'
-          : i === 6
-            ? '人景合成'
-            : i === 5
-              ? '线描网点'
-              : titles[i];
-  const tab = (i) => `<div class="tab${mode === i ? ' active' : ''}" id="tab${i}">${label(i)}</div>`;
+  const tab = (i, cls = 'tab') =>
+    `<div class="${cls}${mode === i ? ' active' : ''}" id="tab${i}">${label(i)}</div>`;
   const more = mode !== LENS && mode !== shards;
+  const menuLabel = tabsExpanded ? '收起 ▴' : (more ? label(mode) : '更多') + ' ▾';
   el('tabs').innerHTML =
-    ids.slice(0, 2).map(tab).join('') +
-    '<div class="tab" id="vectors" style="width:35px;flex-grow:0">SVG</div>' +
-    `<div class="tab${more ? ' active' : ''}" id="tabmore">${tabsExpanded ? '收起 ▴' : (more ? label(mode) : '更多') + ' ▾'}</div>` +
-    (tabsExpanded ? ids.slice(2).map(tab).join('') : '');
+    '<div class="row"><div class="segments">' +
+    tab(LENS) + tab(shards) +
+    `<div class="tab${more ? ' active' : ''}" id="tabmore">${menuLabel}</div></div>` +
+    '<div class="link action" id="vectors" title="置入 SVG 素材">SVG</div></div>' +
+    (tabsExpanded
+      ? '<div class="options menu">' + ids.slice(2).map((i) => tab(i, 'chip')).join('') + '</div>'
+      : '');
   el('vectors').addEventListener('click', async () => {
     if (busy) return;
     if (syncDocument()) render();
@@ -232,7 +227,7 @@ function render() {
       shortcut('shuffle', '换一组', () => ({ seed: (p.seed % 999) + 1 }));
     }
     if (!advanced) note = p.only ? '仅输出特效，保留原层。' : '无选区时隐藏原层，有选区时保留。';
-    extra = quick.length ? '<div class="options">' + quick.join('') + '</div>' : '';
+    extra = quick.length ? '<div class="options quick">' + quick.join('') + '</div>' : '';
     if (p.type < 3) {
       extra +=
         '<div class="row">' +
@@ -299,17 +294,18 @@ function render() {
   // UXP lays out block children like a flex row, so stack everything explicitly.
   el('content').innerHTML =
     '<div class="panel">' +
-    head +
     fields
       .map(
         ([key, label], i) =>
-          `<div class="slot"><div class="info"><div class="label">${label}</div><div class="value" id="value${key}"></div></div>${i === 0 ? swap : ''}${button('bind' + key, refs[key] ? '换绑' : '绑定', () => bind(key), 'link')}</div>`,
+          `<div class="slot"><div class="layer"><div class="sheet"></div><div class="sheet front"></div></div><div class="info"><div class="label">${label}</div><div class="value" id="value${key}"></div></div>${i === 0 ? swap : ''}${button('bind' + key, refs[key] ? '换绑' : '绑定', () => bind(key), 'link action')}</div>`,
       )
       .join('') +
+    head +
     extra +
+    '<div class="title">调整参数</div><div class="group">' +
     list.map((spec) => range(spec, p, events, preview.update)).join('') +
     details +
-    '<div class="hint" style="margin:5px 0">' +
+    '</div><div class="hint note">' +
     note +
     '</div>' +
     '</div>';
@@ -321,7 +317,7 @@ function render() {
     el(id).addEventListener(event || 'click', (e) => {
       if (!busy) fn(e);
     });
-  el('apply').textContent = '生成' + titles[mode];
+  el('apply').textContent = '生成' + label(mode);
   el('live').style.display = 'flex';
   el('live').disabled = !ready;
   el('apply').disabled = !ready;
@@ -331,6 +327,7 @@ function render() {
 function renderLens() {
   fields = [];
   el('live').style.display = 'none';
+  el('apply').textContent = '创建外观图层';
   el('apply').disabled = false;
   lensPanel.stop();
   try {
@@ -338,7 +335,9 @@ function renderLens() {
     syncLensChrome();
     setStatus(lensPanel.phase() === 'appearance' ? '移动或 Ctrl/⌘+T 调整外观' : '创建后可在画布上调整大小');
   } catch (e) {
-    el('content').innerHTML = '';
+    el('content').innerHTML =
+      '<div class="panel"><div class="group"><div class="title">液态玻璃</div>' +
+      '<div class="hint note">打开文档后，可在这里设置玻璃形状、尺寸和折射效果。</div></div></div>';
     el('apply').disabled = true;
     setStatus(e.message || String(e), true);
   }

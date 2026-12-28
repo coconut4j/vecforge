@@ -3,7 +3,7 @@ VecForge Studio 常驻面板版 · 安装说明（不用 Creative Cloud，不用
 升级时请先退出 Photoshop，把旧版插件文件夹移出 External。
 
 1. 解压 VecForge-Glass-UXP.zip，得到一个文件夹：
-   site.coconut4j.vecforge.glass_0.6.0
+   site.coconut4j.vecforge.glass_0.7.0
    把这个文件夹【整个】复制到下面目录（没有 External 文件夹就新建）：
    C:\Program Files\Common Files\Adobe\UXP\Plugins\External\
    （这一步会弹管理员权限确认，点「继续」。）
@@ -24,7 +24,7 @@ macOS 路径：~/Library/Application Support/Adobe/UXP/Plugins/External/
 
 看不到面板时检查：
 - Photoshop 版本需 25 或更高。
-- External 文件夹里直接是 site.coconut4j.vecforge.glass_0.6.0 文件夹，
+- External 文件夹里直接是 site.coconut4j.vecforge.glass_0.7.0 文件夹，
   它里面应当是 manifest.json、index.html、main.js 同级。
 - 是否已勾选开发者模式，并且彻底重启了 Photoshop。
 - Windows ARM 版 Photoshop 不支持第三方 UXP 插件。

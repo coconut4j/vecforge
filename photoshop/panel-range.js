@@ -16,6 +16,7 @@ const el = (id) => document.getElementById(id);
 const short = {
   length: '距离 %',
   count: '密度',
+  contrast: '对比度 %',
   spread: '散开 %',
   angle: '方向 °',
   lead: '提前 %',
@@ -54,5 +55,5 @@ export function range([key, label, min, max], p, events, change) {
   };
   return `<div class="parameter"><div class="caption" title="${label}">${caption}</div>
     ${step(-1)}<div class="track" id="track${key}"><div class="rail"><div class="fill" id="bar${key}" style="width:${percent()}"><div class="knob"></div></div></div></div>
-    ${step(1)}<input type="text" class="number" id="num${key}" value="${p[key]}"/></div>`;
+    ${step(1)}<input type="text" class="number" aria-label="${caption}" id="num${key}" value="${p[key]}"/></div>`;
 }
